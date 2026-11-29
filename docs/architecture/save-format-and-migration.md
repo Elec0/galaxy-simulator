@@ -12,9 +12,9 @@ migration rules, corruption handling, and filesystem commit protocol for
 
 The authoritative values and cross-owner invariants come from
 [the save boundary](authoritative-save-boundary.md). This document does not
-turn presentation snapshots or semantic facts into save authority, and it does
-not select content catalog identity, source provenance, or content-reference
-migration. Those remain `TASK-037` work.
+turn presentation snapshots or semantic facts into save authority.
+`TASK-037` owns catalog identity, source provenance, and compatibility.
+`TASK-126` tracks migration for supported released saves.
 
 **Decision status:** Accepted. External editing is a supported use of the save
 format, subject to the same complete validation as a game-written save.
@@ -24,11 +24,10 @@ format mechanics, complete current-owner checkpoints, whole-session isolated
 restore, and atomic file storage. Completed `TASK-116` supplies the typed
 whole-session JSON bridge and exact selected-maneuver reconstruction, including
 `TASK-119`.
-`TASK-023` has defined the content format and
-boundaries. `TASK-063` supplies resolved content catalogs and completed
-`TASK-048` supplies static new-game composition. General saved sessions remain
-unavailable until `TASK-037` implements content compatibility and
-saved-reference migration.
+`TASK-023` defines the content format, `TASK-063` supplies resolved catalogs,
+and `TASK-048` supplies static new-game composition. `TASK-037` supplies
+current-schema compatibility and qualified-reference resolution through the
+headless save-file path. Desktop save and load controls belong to `TASK-077`.
 
 `TASK-073` stage 2 advances the save envelope schema to 2 for player-observation
 state. Its internal whole-session checkpoint retains the bound player principal
@@ -37,8 +36,8 @@ bounded disclosure receipt per retained source fact. Receipts include historical
 subject ownership and their approved safe payload; current sensor geometry is
 rebuilt. Restore rejects missing or inconsistent observation state rather than
 recomputing historical disclosure from current positions. No schema-1 migration
-is registered here because missing radii and disclosure history cannot be
-invented. General encoded session admission still depends on `TASK-037`.
+is registered here because the older schema lacks radii and disclosure
+history.
 
 ## Decisions at a glance
 
@@ -48,27 +47,28 @@ invented. General encoded session admission still depends on `TASK-037`.
 | What is the physical format? | One ordinary UTF-8 JSON document without a byte-order mark, written with a `.json` extension. |
 | Why plain JSON? | Users can inspect and intentionally edit saves with standard text and JSON tools, and tests can define scenarios directly in the production format. |
 | What is versioned? | The checkpoint schema has one monotonically increasing version. Runtime policy and content identities retain their own versions. |
-| How are old saves loaded? | A contiguous chain of deterministic, one-way schema migrations converts inert decoded data to the current schema before any runtime owner is constructed. |
+| How are old saves loaded? | Before first release, only the current schema is supported. When a supported released save needs upgrading, a contiguous chain of deterministic, one-way schema migrations converts inert decoded data to the current schema before any runtime owner is constructed. |
 | What happens to unknown future versions? | The load is rejected without attempting a best-effort interpretation. |
 | How is a save committed? | Encode to a sibling temporary file, flush it, atomically replace the destination, then synchronize the containing directory where the platform supports it. |
 | Is recovery automatic? | A previously committed backup may be offered explicitly, but the loader never silently substitutes, repairs, or partially restores corrupt data. |
 
 ## Layered format
 
-The save has four boundaries. Each boundary must succeed before the next can
-run.
+Each stage in the selected load path must succeed before the next can run.
 
 ```mermaid
 flowchart LR
     bytes["Bounded UTF-8 JSON file"] --> json["Strict JSON\ncurrent or historical schema"]
-    json --> migrate["Deterministic schema\nmigration to current"]
-    migrate --> restore["Checkpoint validation\nand isolated restore"]
+    json -->|Supported older release| migrate["Deterministic schema\nmigration to current"]
+    json -->|Current schema| content["Recorded package resolution\nand compatibility"]
+    migrate --> content
+    content --> restore["Checkpoint validation\nand isolated restore"]
 ```
 
-This order distinguishes invalid text or JSON from an unsupported schema, an
-invalid historical schema, a migration failure, and a validly encoded but
-inconsistent checkpoint. All failures occur before a `GameSession` is
-published.
+The migration stage applies to supported released saves that need upgrading.
+The pre-release path goes from strict current-schema decoding to catalog
+compatibility, checkpoint validation, and isolated restore. All failures occur
+before a `GameSession` is published.
 
 The file has no checksum, signature, compressed wrapper, or binary framing. A
 checksum would make an intentional edit look corrupt unless the user also
@@ -87,8 +87,8 @@ order:
 3. `saveId`, a lowercase canonical UUID that identifies this save operation.
 4. `capturedAtUtc`, an RFC 3339 UTC timestamp used only for display and support.
 5. `producer`, diagnostic build identity that never decides compatibility.
-6. `compatibility`, the runtime policy manifest plus the content compatibility
-   inventory supplied through the later `TASK-037` contract.
+6. `compatibility`, the runtime policy manifest, content inventory, and
+   material and system identity bindings.
 7. `checkpoint`, the complete authoritative owner sections defined by
    `TASK-014`.
 
@@ -156,6 +156,22 @@ constructors, skipped compatibility checks, or acceptance-only runtime owners.
 Each fixture states the behavior it is intended to exercise and keeps only the
 minimum authoritative state needed for that valid scenario.
 
+## Pre-release save policy
+
+Development builds support saves using the current checkpoint schema and
+compatible content. Keep incrementing the schema version when the encoded
+structure or authoritative meaning changes. Reject older development schemas
+with the unsupported-schema diagnostic and incompatible content with a content
+diagnostic. Before the first public release, there is no need to create or
+maintain historical readers, schema migrations, content-reference migrations,
+or migration fixtures for development saves. Current-schema continuation and
+rejection coverage still applies.
+
+The first public release establishes the save and catalog compatibility
+baseline. A migration becomes necessary when a later incompatible change must
+upgrade a supported released save. [TASK-126](../task-list.md#task-126)
+tracks that work.
+
 ## Schema versions and migrations
 
 Checkpoint schema versions are positive integers with no compatibility meaning
@@ -163,7 +179,7 @@ outside this format. A version changes whenever the encoded structure or the
 meaning needed to reconstruct authority changes. Merely changing derived views
 or diagnostics does not change the schema.
 
-Load follows one exact path:
+For a supported released save, load follows one exact path:
 
 1. Parse only enough of the strict JSON root to obtain `schemaVersion`.
 2. Reject zero, malformed, or newer-than-supported versions.
@@ -187,15 +203,23 @@ branches are startup errors in the loader implementation.
 A migration may add a value only when the old schema determines that value
 unambiguously. If a new authoritative value cannot be derived without guessing,
 the migration rejects the save with a stable incompatibility reason. Content
-renames, replacements, removals, provenance, and semantic compatibility are
-not schema guesses. They are delegated to the `TASK-037` content migration
-stage after structural schema migration.
+renames, replacements, and removals require explicit content-reference
+migration after structural schema migration when a released save needs it.
+
+Migration reads the source save without changing it. After the migrated
+checkpoint passes validation, persist it as a new save with a new identity in
+an unused slot. If the destination is already occupied, the migration commit
+must fail without replacing it. The source remains intact whether migration
+succeeds or fails. This applies to both schema and content-reference migrations,
+including future mod-authored migrations.
 
 Migration tests keep checked-in historical save fixtures. For each fixture
 they assert the migrated current model, stable current writer output, rejection
 of malformed variants, and continuation equivalence against an uninterrupted
-session. Applying migrations on different worker counts or machines must
-produce byte-identical current documents.
+session. File tests verify that successful migration creates a separate save
+and that successful and failed attempts leave the source byte-for-byte
+unchanged. Applying migrations on different worker counts or machines must
+produce byte-identical current documents for the same output metadata.
 
 ## Validation and failure reporting
 
@@ -276,8 +300,8 @@ one deterministic commit after every section succeeds.
 4. Add the application-level atomic file store and failure-injection tests for
    short writes, failed flushes, interrupted replacement, corrupt primary
    files, and explicit backup selection.
-5. Complete content compatibility and saved content-reference migration with
-   `TASK-037` before declaring general saves supported.
+5. Verify current-schema content compatibility, reference resolution, and
+   continuation through the headless file path under `TASK-037`.
 
 The first slice establishes editable format mechanics without pretending that
 an encoded presentation snapshot is a save. Later slices remain blocked on an
@@ -297,14 +321,30 @@ and atomic slot storage around this bridge.
 
 Envelope metadata is supplied explicitly by the caller. Capture time must be
 UTC, save identity uses a canonical lowercase UUID, and producer identity is
-informational. None of these values selects runtime behavior. The current
-`compatibility` object contains `runtimePolicies`; its complete values must
-match `checkpoint.runtimePolicies` regardless of JSON property order. No
-content compatibility inventory is fabricated. Current physical definitions,
-material compatibility, and host execution tuning are explicit restore inputs
-where the existing owner contracts require them. Content catalog compatibility
-and saved-reference migration remain `TASK-037`, so this bridge does not enable
-general cross-catalog saved sessions.
+informational. None of these values selects runtime behavior.
+
+Schema 5 stores a `compatibility.content` inventory of selected package IDs,
+declared package versions, and gameplay fingerprints for the transitive
+definitions the checkpoint references. It retains the assigned material IDs
+and scenario-local system bindings. Runtime policy compatibility must match
+`checkpoint.runtimePolicies` regardless of JSON property order.
+
+Ship designs and principals carry qualified keys alongside their assigned
+numeric IDs. Standing policies, station and module definitions, physical
+definitions, sensors, and authored cargo and station loss policies resolve by
+qualified key. The checkpoint still carries compiled behavior versions,
+admitted operation state, selected maneuver plans, and historical disclosures.
+
+Save admission loads the package IDs recorded in the save from a host-supplied
+registry of installed packages. Each directory must declare the registered
+package ID. The pipeline reads manifests and definition documents. Starting
+scenario files are only needed for a new game.
+
+The codec checks the recorded gameplay fingerprints and uses saved IDs to
+materialize typed definitions from the resolved catalog. It then decodes the
+owner sections, verifies that their references agree with the complete saved
+inventory, and runs isolated owner validation. Catalog-backed tests may supply
+already resolved definitions to the same checkpoint codec.
 
 Moving-course replacement plans use maneuver behavior version 2. Their saved
 payload retains the independent angular instruction,
@@ -327,8 +367,9 @@ and consequence identity while excluding line text, choice labels, speaker
 attribution, and localization resources. Missing or changed gameplay definitions
 reject restoration. Presentation edits remain compatible. Historical participant
 references resolve through their owning domain's current records and validated
-removal receipts. Earlier save schemas need explicit migration through
-`TASK-037`; schema version changes do not silently supply missing dialogue state.
+removal receipts. Earlier development schemas are unsupported under the
+pre-release save policy. Schema version changes do not silently supply missing
+dialogue state.
 
 ### Frozen value contracts
 
@@ -417,8 +458,7 @@ independently decoded collections do not depend on shared reference identity.
   artifact, they require an explicit threat model and key ownership.
 - Cloud synchronization, save-slot UI, autosave cadence, retention count, and
   cross-device conflict policy belong to the application experience.
-- Content catalog versions, mod provenance, collision handling, and migration
-  of saved content references remain `TASK-037`.
+- Support for migrating released saves is tracked by `TASK-126`.
 - Reserved runtime owners from `TASK-017` through `TASK-019`, `TASK-025`,
   `TASK-038`, fog-of-war implementation in `TASK-073`, and dialogue
   implementation in `TASK-065` must define their authoritative state before

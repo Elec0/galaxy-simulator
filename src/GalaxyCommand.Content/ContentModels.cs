@@ -39,25 +39,41 @@ public sealed record ContentDocumentDeclaration
 public sealed class ContentPackageSource : IEquatable<ContentPackageSource>
 {
     /// <summary>
+    /// Creates an immutable package source with an unspecified release version.
+    /// </summary>
+    public ContentPackageSource(
+        PackageId packageId,
+        IEnumerable<PackageId> dependencies,
+        IEnumerable<ContentDocumentDeclaration> documents)
+        : this(packageId, dependencies, documents, version: null)
+    {
+    }
+
+    /// <summary>
     /// Creates an immutable package source and defensively copies caller-owned
     /// dependency and document collections.
     /// </summary>
     public ContentPackageSource(
         PackageId packageId,
         IEnumerable<PackageId> dependencies,
-        IEnumerable<ContentDocumentDeclaration> documents)
+        IEnumerable<ContentDocumentDeclaration> documents,
+        PackageVersion? version)
     {
         ArgumentNullException.ThrowIfNull(packageId);
         ArgumentNullException.ThrowIfNull(dependencies);
         ArgumentNullException.ThrowIfNull(documents);
 
         PackageId = packageId;
+        Version = version;
         Dependencies = Array.AsReadOnly(dependencies.ToArray());
         Documents = Array.AsReadOnly(documents.ToArray());
     }
 
     /// <summary>Gets the stable package identity.</summary>
     public PackageId PackageId { get; }
+
+    /// <summary>Gets the authored release version, if the manifest supplies one.</summary>
+    public PackageVersion? Version { get; }
 
     /// <summary>Gets package identities that must resolve before this package.</summary>
     public ReadOnlyCollection<PackageId> Dependencies { get; }
@@ -69,6 +85,7 @@ public sealed class ContentPackageSource : IEquatable<ContentPackageSource>
     public bool Equals(ContentPackageSource? other) =>
         other is not null &&
         PackageId == other.PackageId &&
+        Version == other.Version &&
         Dependencies.SequenceEqual(other.Dependencies) &&
         Documents.SequenceEqual(other.Documents);
 
@@ -80,6 +97,7 @@ public sealed class ContentPackageSource : IEquatable<ContentPackageSource>
     {
         HashCode hash = new();
         hash.Add(PackageId);
+        hash.Add(Version);
         foreach (PackageId dependency in Dependencies)
         {
             hash.Add(dependency);

@@ -108,9 +108,7 @@ public sealed class MovingCourseTurnSaveTests
 
     private static InertSaveDocument Encode(GameSession session)
     {
-        CheckpointResult<GameSessionCheckpoint> checkpoint = session.CaptureCheckpoint();
-        Assert.True(checkpoint.IsSuccess, checkpoint.Failure?.Message);
-        CheckpointResult<InertSaveDocument> encoded = GameSessionSaveCodec.Encode(checkpoint.Value!, Metadata, Limits);
+        CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(session, Metadata, Limits);
         Assert.True(encoded.IsSuccess, encoded.Failure?.Message);
         return encoded.Value!;
     }
@@ -125,7 +123,8 @@ public sealed class MovingCourseTurnSaveTests
         bytes.Position = 0;
         SaveReadResult decoded = SaveJsonCodec.Read(bytes, Limits, new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []));
         Assert.True(decoded.IsSuccess, decoded.Failure?.Message);
-        CheckpointResult<GameSession> restored = GameSessionSaveCodec.Restore(decoded.Document!, Limits, interactionExecution: execution);
+        CheckpointResult<GameSession> restored = SaveContentTestFixture.Restore(decoded.Document!, Limits, session,
+            interactionExecution: execution);
         Assert.True(restored.IsSuccess, restored.Failure?.Path + ": " + restored.Failure?.Message);
         return restored.Value!;
     }

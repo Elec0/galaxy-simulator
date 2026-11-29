@@ -15,8 +15,13 @@ public static partial class StaticNewGameLoader
         string scenarioSource = $"{scenario.PackageId}/scenario/{scenario.Id}";
         if (!TryDefinitionReference(scenario.Values, "cargoPolicy", CargoPolicyKind, scenario.References,
             scenarioSource, "$scenario.values.cargoPolicy", diagnostics, out QualifiedContentKey? key)) return null;
-        ContentDefinitionSource definition = catalog.Definitions[key!];
-        string source = key!.ToString();
+        return ComposeCargoPolicy(catalog.Definitions[key!], diagnostics);
+    }
+
+    /// <summary>Resolves exact cargo versions and parameters from a selected authored definition.</summary>
+    private static CargoDispositionPolicy? ComposeCargoPolicy(ContentDefinitionSource definition, List<ContentDiagnostic> diagnostics)
+    {
+        string source = definition.Key.ToString();
         ContentObjectValue values = definition.Values;
         if (!TryObjectProperties(values,
             ["generationBehaviorVersion", "mergeBehaviorVersion", "orderingBehaviorVersion", "durationBehaviorVersion",
@@ -39,7 +44,7 @@ public static partial class StaticNewGameLoader
         if (causes is null) return null;
         try
         {
-            return new CargoDispositionPolicy(key, generation, merge, ordering, duration, causes, count, radius,
+            return new CargoDispositionPolicy(definition.Key, generation, merge, ordering, duration, causes, count, radius,
                 new(lifetime), new(minimum), new(maximum), new(cap));
         }
         catch (ArgumentException)

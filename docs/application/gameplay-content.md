@@ -198,6 +198,12 @@ loader does not discover authoritative documents through directory enumeration.
 Archive distribution, dependency downloading, a mod manager, and a complete
 mod SDK are deferred.
 
+The manifest's `packageVersion` is a string of three unsigned decimal
+components in `major.minor.patch` form. Older manifests can omit it and
+retain an unspecified release version. Package dependencies name package IDs.
+Every external definition reference, including a scenario reference, requires
+a direct dependency on its target package.
+
 The initial adapter reads and writes strict UTF-8 JSON. Its reader rejects:
 
 - invalid UTF-8;
@@ -271,8 +277,9 @@ The production pipeline performs these stages:
 2. Parse each declared document through its physical-format adapter.
 3. Apply bounded structural and domain validation to neutral source models.
 4. Resolve the complete dependency graph and every cross-document reference.
-5. Reject missing dependencies, cycles where forbidden, and all qualified-key
-   collisions, reporting every relevant source.
+5. Reject missing or undeclared dependencies, dependency cycles, and
+   collisions in package, definition, and scenario IDs. Report each
+   conflicting manifest or document entry within the diagnostic limit.
 6. Canonicalize definitions and scenarios by stable domain keys, never input
    or worker completion order.
 7. Construct immutable catalogs and validate the selected static scenario
@@ -303,11 +310,11 @@ qualified definition references, and compatibility metadata. It does not store
 ship-design recipes, principal display metadata, standing-policy thresholds,
 or other declarative values merely to avoid loading their packages.
 
-The current runtime-policy checkpoint embeds complete allowed `ShipDesign`
-values. Content integration must replace those embedded declarative copies with
-qualified references resolved through the immutable catalog. Registered
-compiled policy kinds, behavior versions, and authoritative configuration that
-is not an authored definition remain subject to the runtime-policy manifest.
+The in-memory runtime-policy checkpoint retains complete owner input values.
+The save wire format replaces authored copies with qualified references to the
+immutable catalog. Registered compiled policy kinds, behavior versions, and
+authoritative configuration outside authored definitions remain subject to the
+runtime-policy manifest.
 
 Three version concepts remain separate:
 
@@ -316,11 +323,52 @@ Three version concepts remain separate:
 - the package or catalog version used for authored-content compatibility;
 - the compiled behavior version identifying an authoritative algorithm.
 
-The loader computes a deterministic fingerprint from the canonical
-format-neutral content set. Authors do not need to increment a manual version
-merely for the loader to notice a local edit. Declared package versions remain
-useful release and dependency metadata, while `TASK-037` defines how versions,
-fingerprints, provenance, compatibility, and migrations interact for saves.
+The resolved set retains manifests and document locations for diagnostics.
+Catalog and package fingerprints describe canonical authored content. A
+separate gameplay fingerprint covers each definition's qualified key,
+direct reference keys, and gameplay values. It excludes fallback text and
+dialogue presentation fields. Definition fingerprints exclude package versions,
+scenario bodies, and source paths. The save compatibility inventory uses
+these fingerprints across the transitive references required by a save. The
+[pre-release save policy](../architecture/save-format-and-migration.md#pre-release-save-policy)
+defers historical migrations until a supported released save needs one.
+
+### TASK-037 implementation slices
+
+Save admission resolves qualified definition references from the recorded
+package set. Gameplay fingerprints distinguish the definitions needed to
+continue a session from other authored changes.
+
+1. **Catalog metadata and diagnostics (complete).** Catalog resolution retains
+   package versions, dependencies, and diagnostic provenance, reports collisions
+   in stable source order, and computes gameplay fingerprints per definition.
+2. **Saved content inventory and references (complete).** The save envelope
+   records a content inventory. Owner checkpoints use qualified references
+   for authored definitions, including ship and maneuver designs, and retain
+   runtime ID bindings, mutable state, and compiled policy configuration.
+3. **Load admission (complete).** The host registry maps the saved package IDs
+   to installed directories. The production catalog pipeline checks those
+   manifests and loads their definition documents. Load verifies fingerprints
+   and resolves typed definitions using saved bindings before isolated owner
+   restore. The starting scenario is independent of continuation.
+4. **Continuation and rejection (complete).** Headless coverage uses the
+   production save-file store and package loader. It checks active maneuver
+   continuation, relocated packages, edited unused content, collisions,
+   missing or changed definitions, and unsupported development schemas.
+   Diagnostic results are checked across input orders and worker counts.
+   The desktop shell and player-facing recovery belong to `TASK-077` and
+   `TASK-040`.
+
+Approved compatibility decisions:
+
+- Match gameplay fingerprints for saved definitions and their transitive
+  references. Unused definitions, new-game scenarios, and presentation-only
+  edits can change without invalidating a save.
+- Resolve the package set recorded in the save. Newly enabled packages are
+  outside that session's content set.
+- Use `major.minor.patch` package versions as release metadata. A cross-package
+  reference requires a direct dependency on its target package. Gameplay
+  fingerprints govern save admission. Dependency version ranges are deferred.
 
 ## Headless validation and authoring workflow
 
@@ -377,9 +425,9 @@ emits a fact, or changes a running session.
    collision, ordering, and cross-worker determinism tests.
 5. Move built-in definitions and the minimal static new-game scenario through
    the production pipeline while retaining typed builders for focused tests.
-6. Integrate qualified definition references with save compatibility and
-   migration under `TASK-037`, removing embedded declarative definition bodies
-   from saved policy state.
+6. Integrate qualified definition references with current-schema save
+   compatibility under `TASK-037`, removing embedded declarative definition
+   bodies from saved policy state.
 
 Each slice must preserve a single production loading path. A test builder may
 construct neutral models directly, but it cannot bypass validation, reference
@@ -397,7 +445,8 @@ This decision does not define:
 - script triggers, effects, persistence, or scheduling from `TASK-017`;
 - localization mechanics from `TASK-045` beyond the recommended headless
   fallback-string boundary;
-- content-version compatibility and saved-reference migration from `TASK-037`;
+- current-schema content compatibility and saved-reference resolution from
+  `TASK-037`, with released-save migration tracked by `TASK-126`;
 - archive distribution, remote repositories, dependency downloading, signing,
   a mod manager, or a complete mod SDK;
 - authoritative content hot reload or mutation of a running session;

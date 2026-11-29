@@ -2,6 +2,7 @@
   "format": "galaxy-command-content-package",
   "schemaVersion": 1,
   "packageId": "galaxy-command.preview",
+  "packageVersion": "0.1.0",
   "dependencies": [],
   "documents": [
     {

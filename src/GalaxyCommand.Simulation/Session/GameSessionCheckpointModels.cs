@@ -41,5 +41,10 @@ internal sealed record GameSessionCheckpoint(
     IReadOnlyList<CargoCollectionTarget>? CargoCollectionTargets = null,
     StationRuntimeCheckpoint? Stations = null,
     StationTargetContinuationCheckpoint? StationTargetContinuation = null,
-    DialogueOwnerCheckpoint? Dialogue = null);
+    DialogueOwnerCheckpoint? Dialogue = null)
+{
+    // Composition provenance accompanies the in-memory checkpoint. The save codec
+    // writes its bounded compatibility inventory and identity bindings explicitly.
+    internal AuthoredSaveContent? AuthoredContent { get; init; }
+}
 

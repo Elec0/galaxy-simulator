@@ -79,6 +79,21 @@ No task is currently selected.
 
 ## Future parking lot
 
+- [ ] **TASK-127: Remove the single-document limit from package fingerprint normalization**
+  - Keep per-source document bounds while hashing canonical definitions across
+    a package. Today the combined canonical document can exceed the individual
+    document limit even when each source document fits.
+  - Context: [Deterministic content loading](application/gameplay-content.md#loading-and-deterministic-composition)
+
+<a id="task-126"></a>
+
+- [ ] **TASK-126: Establish the first released save compatibility baseline**
+  - At first public release, retain a representative save and its catalog as the
+    starting point for compatibility. When a supported released save needs
+    upgrading, add migration coverage that verifies a new save is created and
+    the source is preserved.
+  - Depends on [TASK-037](#task-037). Context: [Pre-release save policy](architecture/save-format-and-migration.md#pre-release-save-policy)
+
 - [ ] **TASK-125: Replace the interim dialogue definition and role chooser**
   - Review the intended player interaction for initiating conversations and
     replace TASK-065's owner-approved interim definition picker and explicit
@@ -532,23 +547,6 @@ the project-level **Near-term work** section above.
     simulation state or commands.
   - Context: [Relational gameplay model](systems/factions.md)
 
-<a id="task-037"></a>
-
-- [ ] **TASK-037: Version content catalogs and migrate saved content references**
-  - Begin after `TASK-022` selects save versioning, `TASK-023` selects the
-    gameplay content format, and completed `TASK-063` supplies the resolved
-    catalog and qualified-reference boundary.
-  - Define stable content catalog identities, versions, dependency metadata,
-    and source provenance for built-in and mod-provided content.
-  - Detect identifier collisions across combined content sources without
-    silently replacing definitions, and report both conflicting sources.
-  - Define deterministic migrations or clear incompatibility diagnostics when
-    an older save references renamed, replaced, removed, or changed content.
-  - Define compatibility and migration for the qualified maneuver-design
-    references saved by completed `TASK-090`, rejecting an incompatible
-    reference before session publication.
-  - Context: [Relational simulation architecture](systems/relational-simulation-architecture.md)
-
 - [ ] **TASK-040: Define player-safe recovery from corrupted sessions and content failures**
   - Decide the player-facing flow for a poisoned live session, failed
     checkpoint validation, and unavailable, incompatible, or corrupt built-in
@@ -788,6 +786,20 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-037"></a>
+
+- [x] **TASK-037: Version content catalogs and save qualified content references**
+  - Delivered catalog versions, direct dependency validation, gameplay
+    fingerprints, and collision diagnostics with source provenance.
+  - Added the saved content inventory and qualified references while retaining
+    runtime identity bindings. Restore resolves the recorded package set and
+    rejects incompatible content before publishing a session.
+  - Added headless file coverage for active maneuver continuation, package
+    relocation, unused-content changes, and deterministic rejection.
+    `TASK-126` owns the first released compatibility baseline and migrations.
+    `TASK-077` owns desktop integration, and `TASK-040` owns recovery.
+  - Context: [Implementation slices and approved decisions](application/gameplay-content.md#task-037-implementation-slices) · [Pre-release save policy](architecture/save-format-and-migration.md#pre-release-save-policy)
+
 - [x] **TASK-118: Add preview stations, basic dialogue, and disk starting state**
   - Added Aster Relay, Borealis Harbor, and Cinder Beacon as player-owned
     operational preview stations with explicit empty station-owned inventories.
@@ -815,7 +827,7 @@ the project-level **Near-term work** section above.
   - Added localized Godot foreground/pending surfaces, named-speaker text,
     response-required and informational pacing handoffs, and the interim
     explicit role chooser. `TASK-125` owns its replacement; `TASK-017` retains
-    scripted initiation and `TASK-037` retains historical save migration.
+    scripted initiation, and `TASK-126` owns released save migration.
   - Context: [Dialogue](systems/dialogue.md) · [Save boundary](architecture/save-format-and-migration.md#typed-whole-session-checkpoint-bridge) · [Benchmark baseline](validation/scale-and-benchmark-targets.md#dialogue-checkpoint-baseline)
 
 - [x] **TASK-123: Turn moving ships toward replacement destinations immediately**
@@ -911,7 +923,8 @@ the project-level **Near-term work** section above.
   - Included owner-approved TASK-119's exact selected-maneuver reconstruction;
     preserved continuation through atomic file storage, pending movement,
     economy, stations, cargo, observations, and historical fact disclosures.
-  - TASK-037 retains content compatibility and saved-reference migration.
+  - `TASK-037` completed current-schema content compatibility and reference
+    resolution. `TASK-126` owns released-save migration.
     TASK-108 completed shared cargo delivery; TASK-118 supplies authored
     preview starting content.
   - Context: [Typed checkpoint bridge](architecture/save-format-and-migration.md#typed-whole-session-checkpoint-bridge)
@@ -1114,7 +1127,7 @@ the project-level **Near-term work** section above.
   - Completed focused numeric-boundary, event-phase, checkpoint, diagnostic,
     semantic-fact, and deterministic-layout validation. Installed-equipment
     contributions, interaction-owned fine-grained activation, and saved-reference
-    migration retain `TASK-068`, `TASK-071`, and `TASK-037` ownership. TASK-073
+    migration retain `TASK-068`, `TASK-071`, and `TASK-126` ownership. TASK-073
     completed the observer-safe non-player projection.
   - Context: [Ship thrust, maneuver kinematics, and short moves](architecture/ship-maneuver-kinematics.md) · [Authoritative system-local coordinate scale](architecture/system-local-coordinate-scale.md) · [Navigation architecture](architecture/navigation-architecture.md) · [Moving-ship interactions](architecture/moving-ship-interactions.md) · [Concurrency and performance](architecture/concurrency-and-performance.md)
 
@@ -1257,8 +1270,9 @@ the project-level **Near-term work** section above.
     malformed scenario mappings without publishing content or setup.
   - Replaced the Godot client's hard-coded starting definitions and instances
     with the shipped package path.
-  - Content-version compatibility and saved-reference migration remain
-    `TASK-037`; procedural generation remains `TASK-047`.
+  - `TASK-037` completed current-schema content compatibility.
+    Released-save migration belongs to `TASK-126`, and procedural generation
+    belongs to `TASK-047`.
   - Context: [Gameplay content and static new-game composition](application/gameplay-content.md) · [Gameplay integration](architecture/gameplay-integration.md) · [Save format and migration](architecture/save-format-and-migration.md)
 
 - [x] **TASK-069: Implement generalized inventory and cargo**
@@ -1275,8 +1289,8 @@ the project-level **Near-term work** section above.
     proved identical holdings, commitments, allocator states, outcomes, facts,
     receipts, and restore behavior across single-thread and parallel
     worker-buffer layouts with varied batch sizes.
-  - Content admission was completed by `TASK-048`; saved-reference compatibility
-    remains `TASK-037`, and installed equipment remains `TASK-068`.
+  - `TASK-048` completed content admission and `TASK-037` completed saved-reference
+    compatibility. Installed equipment remains `TASK-068`.
   - Context: [Generalized inventory and cargo](systems/inventory-and-cargo.md) · [Gameplay content](application/gameplay-content.md) · [Authoritative save boundary](architecture/authoritative-save-boundary.md) · [Concurrency and performance](architecture/concurrency-and-performance.md)
 
 - [x] **TASK-074: Define sensor deployables and their placement lifecycle**
@@ -1339,8 +1353,8 @@ the project-level **Near-term work** section above.
   - Defined immutable presentation views, complete checkpoint and restore state,
     exact content-reference migration, material-ledger compatibility, and
     deterministic proposal commit independent of worker or batch layout.
-  - Implementation is complete in `TASK-069`; content-reference migration
-    remains `TASK-037`.
+  - Implementation is complete in `TASK-069`; released-save migration
+    belongs to `TASK-126`.
   - Context: [Generalized inventory and cargo](systems/inventory-and-cargo.md) · [Gameplay content](application/gameplay-content.md) · [Economy](systems/economy.md) · [Concurrency and performance](architecture/concurrency-and-performance.md)
 
 - [x] **TASK-050: Define save slots, autosave, and local preference storage**
@@ -1494,9 +1508,9 @@ the project-level **Near-term work** section above.
     without making wording simulation authority or save data.
   - Format-neutral models, production validation, catalogs, and headless
     validation were completed by `TASK-063`; built-in content and static
-    new-game integration were completed by `TASK-048`; catalog compatibility
-    and saved-reference migration remain `TASK-037`; procedural new-game
-    generation remains `TASK-047`.
+    new-game integration were completed by `TASK-048`. `TASK-037` completed
+    catalog compatibility. Released-save migration belongs to `TASK-126`,
+    and procedural new-game generation belongs to `TASK-047`.
   - Context: [Gameplay content and static new-game composition](application/gameplay-content.md)
 
 - [x] **TASK-022: Select save format, versioning, and migration strategy**
@@ -1511,8 +1525,8 @@ the project-level **Near-term work** section above.
     symbolic-link rejection, and cleanup that preserves the prior committed
     primary across pre-publication failures.
   - `TASK-063` supplies resolved content catalogs and `TASK-048` supplies static
-    new-game composition. General saved sessions remain unavailable until
-    `TASK-037` adds catalog compatibility and saved-reference migration.
+    new-game composition. `TASK-037` adds current-schema catalog compatibility
+    and saved-reference resolution.
   - Context: [Save format, versioning, and migration](architecture/save-format-and-migration.md) · [Authoritative save boundary](architecture/authoritative-save-boundary.md)
 
 - [x] **TASK-034: Integrate clean-session economy and transport with entity lifecycle**
@@ -1566,8 +1580,9 @@ the project-level **Near-term work** section above.
     economy, and transport into the clean `GameSession` aggregate, and
     `TASK-039` cancels removed-entity movement events before checkpoint capture
     and restore implementation.
-  - Save encoding and versioning were completed by `TASK-022`; versioned content
-    catalogs and saved content-reference migration remain in `TASK-037`.
+  - `TASK-022` completed save encoding and versioning. `TASK-037` completed
+    versioned catalogs and saved-reference compatibility. `TASK-126` owns
+    released-save migration.
     Future domain owners must supply their own authoritative sections before
     they participate in a supported saved session.
   - Context: [Authoritative save boundary](architecture/authoritative-save-boundary.md) · [Relational simulation architecture § Authoritative relationship save inventory](systems/relational-simulation-architecture.md#authoritative-relationship-save-inventory)
@@ -1597,7 +1612,7 @@ the project-level **Near-term work** section above.
     standing through snapshots or facts.
   - Recorded the exact authoritative relationship save inventory and direct
     atomic restoration contract for `TASK-014`. Save encoding was completed by
-    `TASK-022`, content-reference migration remains `TASK-037`, and gameplay
+    `TASK-022`, released-save migration belongs to `TASK-126`, and gameplay
     policy remains with its owning domains, including piracy in `TASK-036`.
   - Context: [Relational gameplay model](systems/factions.md) · [Relational simulation architecture](systems/relational-simulation-architecture.md)
 

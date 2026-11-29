@@ -3,6 +3,9 @@ using System.Text.Json;
 
 namespace GalaxyCommand.Content;
 
+internal sealed class ContentDocumentEncodingLimitException()
+    : InvalidOperationException("The encoded content document exceeds the configured byte limit.");
+
 public static partial class ContentJsonAdapter
 {
     private const string DefinitionsFormat = "galaxy-command-content-definitions";
@@ -527,7 +530,7 @@ public static partial class ContentJsonAdapter
         stream.WriteByte((byte)'\n');
         if (stream.Length > limits.MaximumDocumentBytes)
         {
-            throw new InvalidOperationException("The encoded content document exceeds the configured byte limit.");
+            throw new ContentDocumentEncodingLimitException();
         }
 
         return stream.ToArray();

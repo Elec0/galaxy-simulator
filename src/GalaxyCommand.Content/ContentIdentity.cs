@@ -38,6 +38,49 @@ public sealed record PackageId
 }
 
 /// <summary>
+/// Represents an authored package release version independently from its
+/// content schema or compatibility fingerprints.
+/// </summary>
+public sealed record PackageVersion
+{
+    private PackageVersion(string value)
+    {
+        Value = value;
+    }
+
+    /// <summary>Gets the canonical major.minor.patch release version.</summary>
+    public string Value { get; }
+
+    /// <summary>
+    /// Creates a release version from exactly three unsigned ASCII decimal
+    /// components without leading zeros.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="value"/> is outside the release version grammar.
+    /// </exception>
+    public static PackageVersion Create(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string[] components = value.Split('.', 4);
+        if (components.Length != 3 || !components.All(IsVersionComponent))
+        {
+            throw new ArgumentException("Package versions must use canonical major.minor.patch form.", nameof(value));
+        }
+
+        return new PackageVersion(value);
+    }
+
+    /// <inheritdoc/>
+    public override string ToString() => Value;
+
+    /// <summary>Checks canonical decimal form without imposing a numeric range.</summary>
+    private static bool IsVersionComponent(string component) =>
+        component.Length > 0 &&
+        (component.Length == 1 || component[0] != '0') &&
+        component.All(char.IsAsciiDigit);
+}
+
+/// <summary>
 /// Identifies a registered category of declarative content.
 /// </summary>
 public sealed record ContentKind

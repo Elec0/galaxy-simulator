@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using GalaxyCommand.Content;
 
 namespace GalaxyCommand.Content.Tests;
@@ -18,6 +19,7 @@ public sealed class ContentPackageJsonTests
                 { "path": "scenarios/minimal.json", "kind": "scenario" }
               ],
               "dependencies": ["galaxy-command.shared"],
+              "packageVersion": "1.2.30",
               "packageId": "galaxy-command.core",
               "schemaVersion": 1,
               "format": "galaxy-command-content-package"
@@ -30,6 +32,7 @@ public sealed class ContentPackageJsonTests
         Assert.True(result.IsSuccess);
         ContentPackageSource package = Assert.IsType<ContentPackageSource>(result.Value);
         Assert.Equal("galaxy-command.core", package.PackageId.Value);
+        Assert.Equal("1.2.30", package.Version?.Value);
         Assert.Equal("galaxy-command.shared", Assert.Single(package.Dependencies).Value);
         Assert.Collection(
             package.Documents,
@@ -57,6 +60,43 @@ public sealed class ContentPackageJsonTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal(expectedKind, Assert.Single(result.Diagnostics).Kind);
+    }
+
+    [Theory]
+    [InlineData(""" "1.2" """)]
+    [InlineData(""" "01.2.3" """)]
+    [InlineData(""" "1.2.3-beta" """)]
+    [InlineData(""" "-1.2.3" """)]
+    [InlineData(""" "١.2.3" """)]
+    [InlineData("1")]
+    [InlineData("null")]
+    public void ReaderRejectsMalformedPackageVersion(string versionJson)
+    {
+        byte[] json = Encoding.UTF8.GetBytes(
+            $$"""{"format":"galaxy-command-content-package","schemaVersion":1,"packageId":"core","packageVersion":{{versionJson}},"dependencies":[],"documents":[]}""");
+
+        ContentReadResult<ContentPackageSource> result =
+            ContentJsonAdapter.ReadPackage(json, DefaultLimits, "package.json");
+
+        ContentDiagnostic diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(ContentDiagnosticKind.InvalidValue, diagnostic.Kind);
+        Assert.Equal("$.packageVersion", diagnostic.Path);
+    }
+
+    [Fact]
+    public void WriterPreservesAuthoredPackageVersion()
+    {
+        byte[] json = """
+            {"format":"galaxy-command-content-package","schemaVersion":1,"packageId":"core","packageVersion":"1.2.30","dependencies":[],"documents":[]}
+            """u8.ToArray();
+        ContentPackageSource package = Assert.IsType<ContentPackageSource>(
+            ContentJsonAdapter.ReadPackage(json, DefaultLimits, "package.json").Value);
+
+        byte[] written = ContentJsonAdapter.WritePackage(package, DefaultLimits);
+        using JsonDocument document = JsonDocument.Parse(written);
+
+        Assert.Equal("1.2.30", document.RootElement.GetProperty("packageVersion").GetString());
+        Assert.Equal(package, ContentJsonAdapter.ReadPackage(written, DefaultLimits, "package.json").Value);
     }
 
     [Fact]
@@ -105,5 +145,6 @@ public sealed class ContentPackageJsonTests
         Assert.EndsWith("\n", Encoding.UTF8.GetString(first), StringComparison.Ordinal);
         Assert.True(read.IsSuccess);
         Assert.Equal(package, read.Value);
+        Assert.Null(read.Value!.Version);
     }
 }

@@ -100,6 +100,14 @@ public sealed class StaticNewGameLoaderTests
         Assert.Equal(ShipHeading.Zero, ship.Heading);
         Assert.Equal(new CommandSourceId("local-player"), ship.BaseController.Id);
 
+        AuthoredSaveContent authored = Assert.IsType<AuthoredSaveContent>(setup.AuthoredSaveContent);
+        Assert.Same(result.Content, authored.Catalog);
+        Assert.Equal(QualifiedContentKey.Parse("galaxy-command.core/principal/player"), authored.Principals[principal.Id]);
+        Assert.Equal(QualifiedContentKey.Parse("galaxy-command.core/ship-design/starter-ship"), authored.Ships[ship.Design.Id]);
+        Assert.Equal(QualifiedContentKey.Parse("galaxy-command.core/standing-policy/default-standing"), authored.StandingPolicy);
+        Assert.Equal(system.Id, authored.Systems["initial-system"]);
+        Assert.Empty(authored.Materials);
+
         StaticGalaxyLayoutEntry layout = Assert.Single(result.GalaxyLayout!);
         Assert.Equal(system.Id, layout.SystemId);
         Assert.Equal(0m, layout.X);

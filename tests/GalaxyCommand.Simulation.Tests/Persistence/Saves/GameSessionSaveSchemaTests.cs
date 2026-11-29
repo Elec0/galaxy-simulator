@@ -22,7 +22,7 @@ public sealed class GameSessionSaveSchemaTests
         using GameSession original = Create();
         JsonObject root = Root(original);
         root.Remove(member);
-        CheckpointResult<GameSession> result = Restore(root);
+        CheckpointResult<GameSession> result = Restore(root, original);
         Assert.False(result.IsSuccess);
         Assert.Null(result.Value);
         Assert.Equal(path, result.Failure!.Path);
@@ -38,7 +38,7 @@ public sealed class GameSessionSaveSchemaTests
         using GameSession original = Create();
         JsonObject root = Root(original);
         root["checkpoint"]!.AsObject().Remove(member);
-        Assert.Equal(path, Restore(root).Failure!.Path);
+        Assert.Equal(path, Restore(root, original).Failure!.Path);
     }
 
     [Theory]
@@ -49,7 +49,7 @@ public sealed class GameSessionSaveSchemaTests
         using GameSession original = Create();
         JsonObject root = Root(original);
         root[member] = null;
-        CheckpointResult<GameSession> result = Restore(root);
+        CheckpointResult<GameSession> result = Restore(root, original);
         Assert.False(result.IsSuccess);
         Assert.Null(result.Value);
         Assert.Equal("$." + member, result.Failure!.Path);
@@ -62,7 +62,7 @@ public sealed class GameSessionSaveSchemaTests
         JsonObject root = Root(original);
         string before = root.ToJsonString();
         root["checkpoint"]!["control"]!["actors"] = new JsonArray();
-        CheckpointResult<GameSession> result = Restore(root);
+        CheckpointResult<GameSession> result = Restore(root, original);
         Assert.False(result.IsSuccess);
         Assert.Null(result.Value);
         Assert.Equal("$.checkpoint.control.actors", result.Failure!.Path);
@@ -76,7 +76,7 @@ public sealed class GameSessionSaveSchemaTests
         using GameSession original = Create();
         JsonObject root = Root(original);
         root["compatibility"]!["runtimePolicies"]!["factRetentionCapacity"] = 99;
-        Assert.Equal("$.compatibility.runtimePolicies", Restore(root).Failure!.Path);
+        Assert.Equal("$.compatibility.runtimePolicies", Restore(root, original).Failure!.Path);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class GameSessionSaveSchemaTests
         JsonObject reordered = new();
         foreach (var property in checkpoint.Reverse()) reordered.Add(property.Key, property.Value?.DeepClone());
         root["checkpoint"] = reordered;
-        using GameSession restored = Restore(root).Value!;
+        using GameSession restored = Restore(root, original).Value!;
         Assert.NotNull(restored);
         Assert.Equal(expected, Root(restored).ToJsonString());
     }
@@ -101,7 +101,7 @@ public sealed class GameSessionSaveSchemaTests
         JsonObject root = Root(original);
         root["checkpoint"]!["runtimePolicies"]!["navigation"]!["behaviorVersion"] = 999;
         root["compatibility"]!["runtimePolicies"]!["navigation"]!["behaviorVersion"] = 999;
-        CheckpointResult<GameSession> result = Restore(root);
+        CheckpointResult<GameSession> result = Restore(root, original);
         Assert.False(result.IsSuccess);
         Assert.Null(result.Value);
         Assert.StartsWith("$.checkpoint.runtimePolicies", result.Failure!.Path, StringComparison.Ordinal);
@@ -112,9 +112,9 @@ public sealed class GameSessionSaveSchemaTests
     public void TypedReaderHonorsGenericResourceLimits()
     {
         using GameSession original = Create();
-        InertSaveDocument document = GameSessionSaveCodec.Encode(original.CaptureCheckpoint().Value!, Metadata, Limits).Value!;
+        InertSaveDocument document = SaveContentTestFixture.Encode(original, Metadata, Limits).Value!;
         var small = new SaveJsonLimits(128, 128, 16_384, 100_000);
-        Assert.False(GameSessionSaveCodec.Restore(document, small).IsSuccess);
+        Assert.False(SaveContentTestFixture.Restore(document, small, original).IsSuccess);
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class GameSessionSaveSchemaTests
         using GameSession original = Create();
         JsonObject root = Root(original);
         root["checkpoint"]!["engine"]!["agenda"]!["currentTime"] = 0;
-        Assert.Equal(CheckpointFailureKind.InvalidSchema, Restore(root).Failure!.Kind);
+        Assert.Equal(CheckpointFailureKind.InvalidSchema, Restore(root, original).Failure!.Kind);
         root["schemaVersion"] = SaveFormat.CurrentSchemaVersion + 1;
         var future = new InertSaveDocument(SaveFormat.CurrentSchemaVersion + 1,
             JsonSerializer.SerializeToElement(root));
@@ -168,7 +168,7 @@ public sealed class GameSessionSaveSchemaTests
         using GameSession original = Create();
         JsonObject root = Root(original);
         root["capturedAtUtc"] = timestamp;
-        CheckpointResult<GameSession> result = Restore(root);
+        CheckpointResult<GameSession> result = Restore(root, original);
         Assert.True(result.IsSuccess, result.Failure?.Path);
         result.Value!.Dispose();
     }
@@ -180,7 +180,7 @@ public sealed class GameSessionSaveSchemaTests
         JsonObject root = Root(original);
         string arbitraryKey = new('x', 512);
         root[arbitraryKey] = true;
-        CheckpointResult<GameSession> result = Restore(root);
+        CheckpointResult<GameSession> result = Restore(root, original);
         Assert.False(result.IsSuccess);
         Assert.Equal("$", result.Failure!.Path);
         Assert.DoesNotContain(arbitraryKey, result.Failure.Message, StringComparison.Ordinal);
@@ -200,7 +200,7 @@ public sealed class GameSessionSaveSchemaTests
             foreach (string part in path.Split('/').Skip(1))
                 node = node is JsonArray array ? array[int.Parse(part, System.Globalization.CultureInfo.InvariantCulture)]! : node[part]!;
             node.ReplaceWith<JsonNode>(node is JsonObject ? new JsonArray() : new JsonObject());
-            CheckpointResult<GameSession> result = Restore(altered);
+            CheckpointResult<GameSession> result = Restore(altered, original);
             Assert.False(result.IsSuccess, path);
             Assert.NotNull(result.Failure);
             Assert.Null(result.Value);
@@ -229,11 +229,10 @@ public sealed class GameSessionSaveSchemaTests
     public void CallerDepthLimitAppliesToEncodingAndDirectInertAdmission()
     {
         using GameSession original = Create();
-        GameSessionCheckpoint checkpoint = original.CaptureCheckpoint().Value!;
-        InertSaveDocument valid = GameSessionSaveCodec.Encode(checkpoint, Metadata, Limits).Value!;
+        InertSaveDocument valid = SaveContentTestFixture.Encode(original, Metadata, Limits).Value!;
         var shallow = new SaveJsonLimits(4_194_304, 2, 16_384, 100_000);
-        Assert.False(GameSessionSaveCodec.Encode(checkpoint, Metadata, shallow).IsSuccess);
-        Assert.False(GameSessionSaveCodec.Restore(valid, shallow).IsSuccess);
+        Assert.False(SaveContentTestFixture.Encode(original, Metadata, shallow).IsSuccess);
+        Assert.False(SaveContentTestFixture.Restore(valid, shallow, original).IsSuccess);
     }
 
     private static GameSession Create() => GameSessionTestFixture.Create(navigation:
@@ -241,11 +240,11 @@ public sealed class GameSessionSaveSchemaTests
 
     private static JsonObject Root(GameSession session)
     {
-        CheckpointResult<InertSaveDocument> encoded = GameSessionSaveCodec.Encode(session.CaptureCheckpoint().Value!, Metadata, Limits);
+        CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(session, Metadata, Limits);
         Assert.True(encoded.IsSuccess, encoded.Failure?.Path + ": " + encoded.Failure?.Message);
         return JsonNode.Parse(encoded.Value!.Root.GetRawText())!.AsObject();
     }
 
-    private static CheckpointResult<GameSession> Restore(JsonObject root) => GameSessionSaveCodec.Restore(
-        new InertSaveDocument(SaveFormat.CurrentSchemaVersion, JsonSerializer.SerializeToElement(root)), Limits);
+    private static CheckpointResult<GameSession> Restore(JsonObject root, GameSession original) => SaveContentTestFixture.Restore(
+        new InertSaveDocument(SaveFormat.CurrentSchemaVersion, JsonSerializer.SerializeToElement(root)), Limits, original);
 }

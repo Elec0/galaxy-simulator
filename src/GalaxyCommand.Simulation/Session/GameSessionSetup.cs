@@ -1,6 +1,16 @@
 using System.Collections.ObjectModel;
+using GalaxyCommand.Content;
 
 namespace GalaxyCommand.Simulation;
+
+/// <summary>Retains the exact identities assigned when the authored session was composed.</summary>
+internal sealed record AuthoredSaveContent(
+    ResolvedContentSet Catalog,
+    IReadOnlyDictionary<ConstructionDesignId, QualifiedContentKey> Ships,
+    IReadOnlyDictionary<PrincipalId, QualifiedContentKey> Principals,
+    QualifiedContentKey StandingPolicy,
+    IReadOnlyDictionary<MaterialId, QualifiedContentKey> Materials,
+    IReadOnlyDictionary<string, SystemId> Systems);
 
 /// <summary>
 /// Initial authoritative spatial state for one ship. Runtime spawning remains
@@ -362,6 +372,9 @@ public sealed class GameSessionSetup
     public StationRuntimeSetup? Stations { get; }
 
     public IReadOnlyList<InitialStationInventorySetup> StationInventories { get; }
+
+    /// <summary>Gets the bindings needed to save an authored session without looking up keys by display names.</summary>
+    internal AuthoredSaveContent? AuthoredSaveContent { get; init; }
 
     private static ReadOnlyCollection<InitialStationInventorySetup> ValidateStationInventories(
         IEnumerable<InitialStationInventorySetup>? inventories, StationRuntimeSetup? stations,

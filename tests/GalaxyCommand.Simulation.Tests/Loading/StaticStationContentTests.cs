@@ -17,6 +17,8 @@ public sealed class StaticStationContentTests
         Assert.Equal(new[] { StationContentFixture.MaterialA, StationContentFixture.MaterialZ },
             setup.Materials.Mappings.Values.Select(value => value.Key.ToString()));
         Assert.Equal(new MaterialId(1), setup.Materials.GetMaterialId(QualifiedContentKey.Parse(StationContentFixture.MaterialA)));
+        Assert.Equal(QualifiedContentKey.Parse(StationContentFixture.MaterialA), result.Setup.AuthoredSaveContent!.Materials[new(1)]);
+        Assert.Equal(QualifiedContentKey.Parse(StationContentFixture.MaterialZ), result.Setup.AuthoredSaveContent!.Materials[new(2)]);
         StationDefinition station = Assert.Single(setup.Definitions.Stations);
         Assert.Equal(new Quantity(3), station.BaseRecipe.Inputs[new(1)]);
         Assert.True(station.PlacementRules.Allows(GameSessionTestFixture.Position(0, 0)));

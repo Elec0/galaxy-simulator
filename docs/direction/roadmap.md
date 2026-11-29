@@ -59,6 +59,10 @@ The initial slice should demonstrate a complete causal story:
 - Narrative campaigns
 - Advanced diplomacy
 - Modding support
+  - Design how mod authors can supply and run migrations for saves affected by
+    a change to their package. Follow the [save migration contract](../architecture/save-format-and-migration.md#schema-versions-and-migrations)
+    so a migration creates a new save and preserves the original. This work is
+    deferred beyond TASK-037.
 - Final visual style
 - Multiplayer
 

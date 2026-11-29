@@ -97,15 +97,25 @@ public sealed class ResolvedContentCatalog : IEquatable<ResolvedContentCatalog>
     }
 }
 
+/// <summary>Identifies where an accepted definition or scenario was declared.</summary>
+public sealed record ContentSourceLocation(string DocumentPath, string ModelPath);
+
+/// <summary>Associates a selected package's authored metadata with its diagnostic source.</summary>
+public sealed record ResolvedContentPackage(ContentPackageSource Manifest, string ManifestPath);
+
 /// <summary>Contains one completely resolved and fingerprinted content set.</summary>
 public sealed class ResolvedContentSet
 {
+    /// <summary>Publishes deterministic snapshots without attaching source paths to definition identity.</summary>
     internal ResolvedContentSet(
         IEnumerable<PackageId> packageOrder,
         ResolvedContentCatalog catalog,
         IEnumerable<StaticScenarioSource> scenarios,
         string catalogFingerprint,
-        IReadOnlyDictionary<PackageId, string> packageFingerprints)
+        IReadOnlyDictionary<PackageId, string> packageFingerprints,
+        IEnumerable<ResolvedContentPackage> packages,
+        IEnumerable<KeyValuePair<QualifiedContentKey, ContentSourceLocation>> definitionSources,
+        IEnumerable<KeyValuePair<(PackageId, LocalContentId), ContentSourceLocation>> scenarioSources)
     {
         PackageOrder = Array.AsReadOnly(packageOrder.ToArray());
         Catalog = catalog;
@@ -118,6 +128,19 @@ public sealed class ResolvedContentSet
         }
 
         PackageFingerprints = new ReadOnlyDictionary<PackageId, string>(sortedFingerprints);
+        Packages = new ReadOnlyDictionary<PackageId, ResolvedContentPackage>(
+            new SortedDictionary<PackageId, ResolvedContentPackage>(
+                packages.ToDictionary(package => package.Manifest.PackageId), PackageIdComparer.Instance));
+        DefinitionSources = new ReadOnlyDictionary<QualifiedContentKey, ContentSourceLocation>(
+            new SortedDictionary<QualifiedContentKey, ContentSourceLocation>(
+                definitionSources.ToDictionary(), QualifiedContentKeyComparer.Instance));
+        ScenarioSources = new ReadOnlyDictionary<(PackageId, LocalContentId), ContentSourceLocation>(
+            scenarioSources.OrderBy(item => item.Key.Item1.Value, StringComparer.Ordinal)
+                .ThenBy(item => item.Key.Item2.Value, StringComparer.Ordinal).ToDictionary());
+        GameplayFingerprints = new ReadOnlyDictionary<QualifiedContentKey, string>(
+            new SortedDictionary<QualifiedContentKey, string>(
+                catalog.Definitions.ToDictionary(item => item.Key, item => GameplayContentFingerprint.Compute(item.Value)),
+                QualifiedContentKeyComparer.Instance));
     }
 
     public ReadOnlyCollection<PackageId> PackageOrder { get; }
@@ -129,6 +152,15 @@ public sealed class ResolvedContentSet
     public string CatalogFingerprint { get; }
 
     public ReadOnlyDictionary<PackageId, string> PackageFingerprints { get; }
+
+    /// <summary>Gets fingerprints of individual definitions and their direct reference keys.</summary>
+    public ReadOnlyDictionary<QualifiedContentKey, string> GameplayFingerprints { get; }
+
+    public ReadOnlyDictionary<PackageId, ResolvedContentPackage> Packages { get; }
+
+    public ReadOnlyDictionary<QualifiedContentKey, ContentSourceLocation> DefinitionSources { get; }
+
+    public ReadOnlyDictionary<(PackageId PackageId, LocalContentId Id), ContentSourceLocation> ScenarioSources { get; }
 }
 
 /// <summary>Returns either one complete resolved set or bounded diagnostics.</summary>

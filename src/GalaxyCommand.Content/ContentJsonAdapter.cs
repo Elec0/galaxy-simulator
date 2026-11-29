@@ -90,6 +90,11 @@ public static partial class ContentJsonAdapter
             writer.WriteString("format", PackageFormat);
             writer.WriteNumber("schemaVersion", CurrentPackageSchemaVersion);
             writer.WriteString("packageId", package.PackageId.Value);
+            if (package.Version is { } version)
+            {
+                writer.WriteString("packageVersion", version.Value);
+            }
+
             writer.WriteStartArray("dependencies");
             foreach (PackageId dependency in package.Dependencies)
             {
@@ -207,7 +212,7 @@ public static partial class ContentJsonAdapter
             return Reject(ContentDiagnosticKind.InvalidValue, source, "$", "The package manifest must be an object.");
         }
 
-        string[] approvedProperties = ["format", "schemaVersion", "packageId", "dependencies", "documents"];
+        string[] approvedProperties = ["format", "schemaVersion", "packageId", "packageVersion", "dependencies", "documents"];
         foreach (JsonProperty property in root.EnumerateObject())
         {
             if (!approvedProperties.Contains(property.Name, StringComparer.Ordinal))
@@ -245,6 +250,25 @@ public static partial class ContentJsonAdapter
             return Reject(ContentDiagnosticKind.InvalidValue, source, "$.packageId", "The package identifier is invalid.");
         }
 
+        // Older manifests leave the release version unspecified.
+        PackageVersion? packageVersion = null;
+        if (root.TryGetProperty("packageVersion", out JsonElement packageVersionElement))
+        {
+            if (packageVersionElement.ValueKind != JsonValueKind.String)
+            {
+                return Reject(ContentDiagnosticKind.InvalidValue, source, "$.packageVersion", "The package version must be a string.");
+            }
+
+            try
+            {
+                packageVersion = PackageVersion.Create(packageVersionElement.GetString()!);
+            }
+            catch (ArgumentException)
+            {
+                return Reject(ContentDiagnosticKind.InvalidValue, source, "$.packageVersion", "The package version must use canonical major.minor.patch form.");
+            }
+        }
+
         ContentReadResult<IReadOnlyList<PackageId>> dependencies =
             DecodeDependencies(dependenciesElement, limits, source);
         if (!dependencies.IsSuccess)
@@ -260,7 +284,7 @@ public static partial class ContentJsonAdapter
         }
 
         return ContentReadResult<ContentPackageSource>.Accepted(
-            new ContentPackageSource(packageId, dependencies.Value!, documents.Value!));
+            new ContentPackageSource(packageId, dependencies.Value!, documents.Value!, packageVersion));
     }
 
     /// <summary>

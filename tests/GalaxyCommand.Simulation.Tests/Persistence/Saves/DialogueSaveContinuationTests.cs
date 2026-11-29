@@ -112,7 +112,7 @@ public sealed class DialogueSaveContinuationTests
         Assert.Equal(2, dialogue.GetProperty("definitions")[0].EnumerateObject().Count());
         Assert.False(GameSessionSaveCodec.Restore(bytesDecoded, Limits).IsSuccess);
         DialogueDefinition translated = ReplacePresentation(originalDefinition, "Localized replacement");
-        CheckpointResult<GameSession> admission = GameSessionSaveCodec.Restore(bytesDecoded, Limits,
+        CheckpointResult<GameSession> admission = SaveContentTestFixture.Restore(bytesDecoded, Limits, original,
             dialogueDefinitions: new DialogueDefinitionCatalog([translated]));
         Assert.True(admission.IsSuccess, admission.Failure?.Message);
         using GameSession restored = admission.Value!;
@@ -121,7 +121,7 @@ public sealed class DialogueSaveContinuationTests
 
         DialogueDefinition changed = DialogueSessionTests.Definition(choice:
             DialogueSessionTests.Choice(transition: new DialogueTransition.Complete("changed-outcome")));
-        CheckpointResult<GameSession> incompatible = GameSessionSaveCodec.Restore(bytesDecoded, Limits,
+        CheckpointResult<GameSession> incompatible = SaveContentTestFixture.Restore(bytesDecoded, Limits, original,
             dialogueDefinitions: new DialogueDefinitionCatalog([changed]));
         Assert.False(incompatible.IsSuccess);
         Assert.Equal(CheckpointFailureKind.IncompatibleContent, incompatible.Failure!.Kind);
@@ -162,7 +162,7 @@ public sealed class DialogueSaveContinuationTests
         InertSaveDocument corrupt = ThroughBytes(new InertSaveDocument(SaveFormat.CurrentSchemaVersion,
             JsonSerializer.SerializeToElement(document)));
 
-        CheckpointResult<GameSession> rejected = GameSessionSaveCodec.Restore(corrupt, Limits,
+        CheckpointResult<GameSession> rejected = SaveContentTestFixture.Restore(corrupt, Limits, original,
             dialogueDefinitions: new DialogueDefinitionCatalog([definition]));
 
         Assert.False(rejected.IsSuccess);
@@ -201,7 +201,7 @@ public sealed class DialogueSaveContinuationTests
 
     private static GameSession RoundTrip(GameSession session, DialogueDefinition definition, InteractionBatchExecution? execution = null)
     {
-        CheckpointResult<GameSession> restored = GameSessionSaveCodec.Restore(ThroughBytes(Encode(session)), Limits,
+        CheckpointResult<GameSession> restored = SaveContentTestFixture.Restore(ThroughBytes(Encode(session)), Limits, session,
             interactionExecution: execution, dialogueDefinitions: new DialogueDefinitionCatalog([definition]));
         Assert.True(restored.IsSuccess, restored.Failure?.Path + ": " + restored.Failure?.Message);
         return restored.Value!;
@@ -209,7 +209,7 @@ public sealed class DialogueSaveContinuationTests
 
     private static InertSaveDocument Encode(GameSession session)
     {
-        CheckpointResult<InertSaveDocument> encoded = GameSessionSaveCodec.Encode(Capture(session), Metadata, Limits);
+        CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(session, Metadata, Limits);
         Assert.True(encoded.IsSuccess, encoded.Failure?.Path + ": " + encoded.Failure?.Message);
         return encoded.Value!;
     }

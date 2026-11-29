@@ -25,6 +25,7 @@ public static class ContentDiagnosticCodes
         ContentDiagnosticKind.UnresolvedReference => "GC-CONTENT-0014",
         ContentDiagnosticKind.UnsupportedContentKind => "GC-CONTENT-0015",
         ContentDiagnosticKind.StorageAccess => "GC-CONTENT-0016",
+        ContentDiagnosticKind.UndeclaredDependency => "GC-CONTENT-0017",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown content diagnostic kind."),
     };
 }

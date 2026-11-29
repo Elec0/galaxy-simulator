@@ -23,6 +23,7 @@ public enum ContentDiagnosticKind
     UnresolvedReference,
     UnsupportedContentKind,
     StorageAccess,
+    UndeclaredDependency,
 }
 
 /// <summary>

@@ -259,7 +259,7 @@ public sealed class GameSessionSaveContinuationTests
                 new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(100)));
             AssertAccepted(original.SubmitCommand(GameSessionTestFixture.Player,
                 new MoveShipCommand(new(1), GameSessionTestFixture.Destination(100, 0), OrderPlacement.ReplaceAll)));
-            CheckpointResult<InertSaveDocument> encoded = GameSessionSaveCodec.Encode(Capture(original), Metadata, Limits);
+            CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(original, Metadata, Limits);
             Assert.True(encoded.IsSuccess, encoded.Failure?.Path + ": " + encoded.Failure?.Message);
             var store = new SaveFileStore(directory, Limits,
                 new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []), new PhysicalSaveFileSystem());
@@ -267,7 +267,7 @@ public sealed class GameSessionSaveContinuationTests
             Assert.True(written.IsSuccess, written.Failure?.Message);
             SaveReadResult loaded = store.Load("campaign", SaveFileSelection.Primary);
             Assert.True(loaded.IsSuccess, loaded.Failure?.Message);
-            CheckpointResult<GameSession> admission = GameSessionSaveCodec.Restore(loaded.Document!, Limits);
+            CheckpointResult<GameSession> admission = SaveContentTestFixture.Restore(loaded.Document!, Limits, original);
             Assert.True(admission.IsSuccess, admission.Failure?.Path + ": " + admission.Failure?.Message);
             using GameSession restored = admission.Value!;
 
@@ -293,7 +293,7 @@ public sealed class GameSessionSaveContinuationTests
     private static GameSession RoundTrip(GameSession session, InteractionBatchExecution? execution = null,
         PhysicalDefinitionCatalog? definitions = null)
     {
-        CheckpointResult<InertSaveDocument> encoded = GameSessionSaveCodec.Encode(Capture(session), Metadata, Limits);
+        CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(session, Metadata, Limits, definitions);
         Assert.True(encoded.IsSuccess, encoded.Failure?.Path + ": " + encoded.Failure?.Message);
         using var bytes = new MemoryStream();
         SaveWriteResult written = SaveJsonCodec.Write(bytes, encoded.Value!, Limits);
@@ -302,7 +302,8 @@ public sealed class GameSessionSaveContinuationTests
         SaveReadResult decoded = SaveJsonCodec.Read(bytes, Limits,
             new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []));
         Assert.True(decoded.IsSuccess, decoded.Failure?.Message);
-        CheckpointResult<GameSession> restored = GameSessionSaveCodec.Restore(decoded.Document!, Limits, definitions: definitions, interactionExecution: execution);
+        CheckpointResult<GameSession> restored = SaveContentTestFixture.Restore(decoded.Document!, Limits, session,
+            definitions: definitions, interactionExecution: execution);
         Assert.True(restored.IsSuccess, restored.Failure?.Path + ": " + restored.Failure?.Message);
         return restored.Value!;
     }
@@ -310,8 +311,8 @@ public sealed class GameSessionSaveContinuationTests
     /// <summary>Compares every encoded owner section after continued execution.</summary>
     private static void AssertSameEncodedCheckpoint(GameSession expected, GameSession actual)
     {
-        CheckpointResult<InertSaveDocument> first = GameSessionSaveCodec.Encode(Capture(expected), Metadata, Limits);
-        CheckpointResult<InertSaveDocument> second = GameSessionSaveCodec.Encode(Capture(actual), Metadata, Limits);
+        CheckpointResult<InertSaveDocument> first = SaveContentTestFixture.Encode(expected, Metadata, Limits);
+        CheckpointResult<InertSaveDocument> second = SaveContentTestFixture.Encode(actual, Metadata, Limits);
         Assert.True(first.IsSuccess, first.Failure?.Message);
         Assert.True(second.IsSuccess, second.Failure?.Message);
         Assert.Equal(first.Value!.Root.GetRawText(), second.Value!.Root.GetRawText());

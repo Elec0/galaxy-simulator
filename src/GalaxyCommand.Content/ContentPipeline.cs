@@ -21,8 +21,29 @@ public static class ContentPipeline
         ContentValidationOptions options)
     {
         ArgumentNullException.ThrowIfNull(packageDirectories);
+        return ValidatePackages(packageDirectories.Select(directory => new PackageSelection(directory, null)), options);
+    }
+
+    /// <summary>
+    /// Resolves the definition catalog for a recorded package set. Each manifest
+    /// must claim its registered identity. Scenario documents are only new-game
+    /// inputs, so this path only reads the manifest and definition documents.
+    /// </summary>
+    public static ContentValidationResult ValidateSelected(
+        IReadOnlyDictionary<PackageId, string> packageDirectories,
+        ContentValidationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(packageDirectories);
+        return ValidatePackages(packageDirectories.Select(entry => new PackageSelection(entry.Value, entry.Key)), options);
+    }
+
+    /// <summary>Compiles one immutable catalog from independently read package inputs.</summary>
+    private static ContentValidationResult ValidatePackages(
+        IEnumerable<PackageSelection> packageDirectories,
+        ContentValidationOptions options)
+    {
         ArgumentNullException.ThrowIfNull(options);
-        string[] directories = packageDirectories.ToArray();
+        PackageSelection[] directories = packageDirectories.ToArray();
         if (directories.Length > options.Limits.MaximumContainerEntries)
         {
             return Rejected(
@@ -54,7 +75,11 @@ public static class ContentPipeline
         List<ContentDiagnostic> graphFailures = [];
         foreach (IGrouping<PackageId, LoadedPackage> collision in packages.GroupBy(item => item.Manifest.PackageId).Where(group => group.Count() > 1))
         {
-            graphFailures.Add(Diagnostic(ContentDiagnosticKind.IdentityCollision, collision.First().Source, "$.packageId", "More than one selected package has the same identity."));
+            foreach (LoadedPackage package in collision)
+            {
+                graphFailures.Add(Diagnostic(ContentDiagnosticKind.IdentityCollision, package.Source, "$.packageId",
+                    $"More than one selected manifest declares package '{collision.Key}'."));
+            }
         }
 
         Dictionary<PackageId, LoadedPackage> uniquePackages = packages
@@ -73,45 +98,49 @@ public static class ContentPipeline
 
         List<PackageId> packageOrder = ResolvePackageOrder(uniquePackages, graphFailures);
         failures.AddRange(graphFailures);
+        var definitions = packages.SelectMany(package => package.Definitions).ToArray();
+        var scenarios = packages.SelectMany(package => package.Scenarios).ToArray();
+        foreach (var collision in definitions.GroupBy(item => item.Value.Key).Where(group => group.Count() > 1))
+        {
+            foreach (var definition in collision)
+            {
+                failures.Add(Diagnostic(ContentDiagnosticKind.IdentityCollision, definition.Source.DocumentPath,
+                    definition.Source.ModelPath, $"More than one definition declares '{collision.Key}'."));
+            }
+        }
+
+        foreach (var collision in scenarios.GroupBy(item => (item.Value.PackageId, item.Value.Id)).Where(group => group.Count() > 1))
+        {
+            foreach (var scenario in collision)
+            {
+                failures.Add(Diagnostic(ContentDiagnosticKind.IdentityCollision, scenario.Source.DocumentPath, "$.id",
+                    $"More than one scenario declares '{collision.Key.PackageId}/scenario/{collision.Key.Id}'."));
+            }
+        }
+
         if (graphFailures.Count > 0)
         {
             return Rejected(options, failures);
         }
 
-        List<ContentDefinitionSource> definitions = packages.SelectMany(package => package.Definitions).ToList();
-        foreach (ContentDefinitionSource definition in definitions)
+        HashSet<QualifiedContentKey> keys = definitions.Select(item => item.Value.Key).ToHashSet();
+        foreach (var definition in definitions)
         {
-            if (!options.ContentKinds.IsSupported(definition.Key.ContentKind))
+            QualifiedContentKey key = definition.Value.Key;
+            if (!options.ContentKinds.IsSupported(key.ContentKind))
             {
-                failures.Add(Diagnostic(ContentDiagnosticKind.UnsupportedContentKind, definition.Key.PackageId.Value, definition.Key.ToString(), "The definition kind is not registered by trusted code."));
+                failures.Add(Diagnostic(ContentDiagnosticKind.UnsupportedContentKind, definition.Source.DocumentPath,
+                    definition.Source.ModelPath + ".kind", "The definition kind is not registered by trusted code."));
             }
+
+            ValidateReferences(definition.Value.References, keys, uniquePackages[key.PackageId],
+                definition.Source, failures);
         }
 
-        foreach (IGrouping<QualifiedContentKey, ContentDefinitionSource> collision in definitions.GroupBy(item => item.Key).Where(group => group.Count() > 1))
+        foreach (var scenario in scenarios)
         {
-            failures.Add(Diagnostic(ContentDiagnosticKind.IdentityCollision, collision.Key.PackageId.Value, collision.Key.ToString(), "More than one definition has the same qualified key."));
-        }
-
-        HashSet<QualifiedContentKey> keys = definitions.Select(definition => definition.Key).ToHashSet();
-        foreach (ContentDefinitionSource definition in definitions)
-        {
-            ValidateReferences(definition.References, keys, definition.Key.PackageId.Value, definition.Key.ToString(), failures);
-        }
-
-        List<StaticScenarioSource> scenarios = packages.SelectMany(package => package.Scenarios).ToList();
-        foreach (IGrouping<(PackageId PackageId, LocalContentId Id), StaticScenarioSource> collision in
-                 scenarios.GroupBy(item => (item.PackageId, item.Id)).Where(group => group.Count() > 1))
-        {
-            failures.Add(Diagnostic(
-                ContentDiagnosticKind.IdentityCollision,
-                collision.Key.PackageId.Value,
-                $"scenario/{collision.Key.Id.Value}",
-                "More than one static scenario has the same package-local identity."));
-        }
-
-        foreach (StaticScenarioSource scenario in scenarios)
-        {
-            ValidateReferences(scenario.References, keys, scenario.PackageId.Value, $"scenario/{scenario.Id}", failures);
+            ValidateReferences(scenario.Value.References, keys, uniquePackages[scenario.Value.PackageId],
+                scenario.Source, failures);
         }
 
         if (failures.Count > 0)
@@ -119,15 +148,21 @@ public static class ContentPipeline
             return Rejected(options, failures);
         }
 
-        ResolvedContentCatalog catalog = new(definitions);
-        SortedDictionary<PackageId, string> packageFingerprints = FingerprintPackages(packages, options.Limits);
+        ResolvedContentCatalog catalog = new(definitions.Select(item => item.Value));
+        SortedDictionary<PackageId, string>? packageFingerprints = FingerprintPackages(packages, options.Limits, failures);
+        if (packageFingerprints is null)
+            return Rejected(options, failures);
         string catalogFingerprint = FingerprintCatalog(packageFingerprints);
         ResolvedContentSet content = new(
             packageOrder,
             catalog,
-            scenarios.OrderBy(scenario => scenario.PackageId.Value, StringComparer.Ordinal).ThenBy(scenario => scenario.Id.Value, StringComparer.Ordinal),
+            scenarios.Select(item => item.Value).OrderBy(scenario => scenario.PackageId.Value, StringComparer.Ordinal)
+                .ThenBy(scenario => scenario.Id.Value, StringComparer.Ordinal),
             catalogFingerprint,
-            packageFingerprints);
+            packageFingerprints,
+            packages.Select(package => new ResolvedContentPackage(package.Manifest, package.Source)),
+            definitions.Select(item => KeyValuePair.Create(item.Value.Key, item.Source)),
+            scenarios.Select(item => KeyValuePair.Create((item.Value.PackageId, item.Value.Id), item.Source)));
         return new ContentValidationResult(content, []);
     }
 
@@ -135,8 +170,9 @@ public static class ContentPipeline
     /// Loads a manifest and only its declared documents. No directory
     /// enumeration participates in authoritative content discovery.
     /// </summary>
-    private static PackageLoadResult LoadPackage(string directory, ContentJsonLimits limits)
+    private static PackageLoadResult LoadPackage(PackageSelection selection, ContentJsonLimits limits)
     {
+        string directory = selection.Directory;
         string fullDirectory;
         try
         {
@@ -156,11 +192,20 @@ public static class ContentPipeline
             return PackageLoadResult.Failed(manifest.Diagnostics);
         }
 
-        List<ContentDefinitionSource> definitions = [];
-        List<StaticScenarioSource> scenarios = [];
+        if (selection.ExpectedId is { } expectedId && manifest.Value!.PackageId != expectedId)
+        {
+            return PackageLoadResult.Failed(Diagnostic(ContentDiagnosticKind.InvalidValue, manifestPath, "$.packageId",
+                $"The directory registered for package '{expectedId}' declares package '{manifest.Value.PackageId}'."));
+        }
+
+        List<Sourced<ContentDefinitionSource>> definitions = [];
+        List<Sourced<StaticScenarioSource>> scenarios = [];
         List<ContentDiagnostic> diagnostics = [];
         foreach (ContentDocumentDeclaration declaration in manifest.Value!.Documents)
         {
+            if (selection.ExpectedId is not null && declaration.Kind == ContentDocumentKind.Scenario)
+                continue;
+
             if (!TryResolveDocumentPath(fullDirectory, declaration.Path, out string documentPath))
             {
                 diagnostics.Add(Diagnostic(ContentDiagnosticKind.InvalidValue, manifestPath, "$.documents", "A declared document path escapes its package directory."));
@@ -175,7 +220,9 @@ public static class ContentPipeline
                 diagnostics.AddRange(result.Diagnostics);
                 if (result.IsSuccess)
                 {
-                    definitions.AddRange(result.Value!.Definitions);
+                    definitions.AddRange(result.Value!.Definitions.Select((definition, index) =>
+                        new Sourced<ContentDefinitionSource>(definition,
+                            new ContentSourceLocation(documentPath, FormattableString.Invariant($"$.definitions[{index}]")))));
                 }
             }
             else
@@ -186,7 +233,7 @@ public static class ContentPipeline
                 diagnostics.AddRange(result.Diagnostics);
                 if (result.IsSuccess)
                 {
-                    scenarios.Add(result.Value!);
+                    scenarios.Add(new Sourced<StaticScenarioSource>(result.Value!, new ContentSourceLocation(documentPath, "$")));
                 }
             }
         }
@@ -293,18 +340,25 @@ public static class ContentPipeline
         return true;
     }
 
+    /// <summary>Requires each reference to resolve within the package or a declared direct dependency.</summary>
     private static void ValidateReferences(
         IEnumerable<QualifiedContentKey> references,
         HashSet<QualifiedContentKey> keys,
-        string source,
-        string path,
+        LoadedPackage package,
+        ContentSourceLocation source,
         List<ContentDiagnostic> failures)
     {
         foreach (QualifiedContentKey reference in references)
         {
             if (!keys.Contains(reference))
             {
-                failures.Add(Diagnostic(ContentDiagnosticKind.UnresolvedReference, source, path, "A qualified content reference does not resolve."));
+                failures.Add(Diagnostic(ContentDiagnosticKind.UnresolvedReference, source.DocumentPath,
+                    source.ModelPath + ".references", $"Content reference '{reference}' does not resolve."));
+            }
+            else if (reference.PackageId != package.Manifest.PackageId && !package.DirectDependencies.Contains(reference.PackageId))
+            {
+                failures.Add(Diagnostic(ContentDiagnosticKind.UndeclaredDependency, source.DocumentPath,
+                    source.ModelPath + ".references", $"Content reference '{reference}' requires a direct dependency on '{reference.PackageId}'."));
             }
         }
     }
@@ -313,9 +367,10 @@ public static class ContentPipeline
     /// Fingerprints canonical package content rather than file bytes, document
     /// order, or input enumeration order.
     /// </summary>
-    private static SortedDictionary<PackageId, string> FingerprintPackages(
+    private static SortedDictionary<PackageId, string>? FingerprintPackages(
         IEnumerable<LoadedPackage> packages,
-        ContentJsonLimits limits)
+        ContentJsonLimits limits,
+        List<ContentDiagnostic> failures)
     {
         SortedDictionary<PackageId, string> fingerprints = new(PackageIdComparer.Instance);
         foreach (LoadedPackage package in packages.OrderBy(item => item.Manifest.PackageId.Value, StringComparer.Ordinal))
@@ -327,12 +382,20 @@ public static class ContentPipeline
                 Append(hash, dependency.Value);
             }
 
-            ContentDefinitionsSource definitions = new(
-                package.Definitions.OrderBy(item => item.Key, QualifiedContentKeyComparer.Instance));
-            hash.AppendData(ContentJsonAdapter.WriteDefinitions(definitions, limits));
-            foreach (StaticScenarioSource scenario in package.Scenarios.OrderBy(item => item.Id.Value, StringComparer.Ordinal))
+            try
             {
-                hash.AppendData(ContentJsonAdapter.WriteScenario(scenario, limits));
+                ContentDefinitionsSource definitions = new(
+                    package.Definitions.Select(item => item.Value).OrderBy(item => item.Key, QualifiedContentKeyComparer.Instance));
+                hash.AppendData(ContentJsonAdapter.WriteDefinitions(definitions, limits));
+                foreach (StaticScenarioSource scenario in package.Scenarios.Select(item => item.Value).OrderBy(item => item.Id.Value, StringComparer.Ordinal))
+                    hash.AppendData(ContentJsonAdapter.WriteScenario(scenario, limits));
+            }
+            catch (ContentDocumentEncodingLimitException)
+            {
+                // Canonical serialization can exceed the bound even when each original document fits.
+                failures.Add(Diagnostic(ContentDiagnosticKind.LimitExceeded, package.Source, "$.documents",
+                    $"Canonical content for package '{package.Manifest.PackageId}' exceeds the encoded document limit."));
+                return null;
             }
 
             fingerprints.Add(package.Manifest.PackageId, Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant());
@@ -370,6 +433,7 @@ public static class ContentPipeline
             .OrderBy(item => item.Source, StringComparer.Ordinal)
             .ThenBy(item => item.Path, StringComparer.Ordinal)
             .ThenBy(item => item.Kind)
+            .ThenBy(item => item.Message, StringComparer.Ordinal)
             .Take(options.Limits.MaximumDiagnostics)
             .ToArray();
         return new ContentValidationResult(null, stable);
@@ -381,11 +445,18 @@ public static class ContentPipeline
         string path,
         string message) => new(kind, source, path, message);
 
+    private sealed record PackageSelection(string Directory, PackageId? ExpectedId);
+
     private sealed record LoadedPackage(
         string Source,
         ContentPackageSource Manifest,
-        IReadOnlyList<ContentDefinitionSource> Definitions,
-        IReadOnlyList<StaticScenarioSource> Scenarios);
+        IReadOnlyList<Sourced<ContentDefinitionSource>> Definitions,
+        IReadOnlyList<Sourced<StaticScenarioSource>> Scenarios)
+    {
+        internal HashSet<PackageId> DirectDependencies { get; } = Manifest.Dependencies.ToHashSet();
+    }
+
+    private sealed record Sourced<T>(T Value, ContentSourceLocation Source);
 
     private sealed record PackageLoadResult(LoadedPackage? Package, IReadOnlyList<ContentDiagnostic> Diagnostics)
     {

@@ -96,7 +96,7 @@ public static partial class StaticNewGameLoader
     private const string SensorDeployableKind = "sensor-deployable";
     private const string CargoPolicyKind = "cargo-policy";
 
-    private static readonly ContentKindRegistry SupportedKinds = new(
+    internal static ContentKindRegistry SupportedKinds { get; } = new(
         [
             ContentKind.Create(PrincipalKind),
             ContentKind.Create(ShipDesignKind),
@@ -156,7 +156,7 @@ public static partial class StaticNewGameLoader
 
         List<ContentDiagnostic> diagnostics = [];
         GameSessionSetup? setup = Compose(
-            content.Catalog,
+            content,
             dialogue.Catalog!,
             ExpandScenarioReferences(content.Catalog, scenario),
             randomRootSeed,
@@ -174,7 +174,7 @@ public static partial class StaticNewGameLoader
     /// the all-or-nothing boundary when any authored value is malformed.
     /// </summary>
     private static GameSessionSetup? Compose(
-        ResolvedContentCatalog catalog,
+        ResolvedContentSet content,
         DialogueDefinitionCatalog dialogueDefinitions,
         StaticScenarioSource scenario,
         RandomRootSeed randomRootSeed,
@@ -183,6 +183,7 @@ public static partial class StaticNewGameLoader
         ISpatialNavigationPlanner? navigation,
         out ReadOnlyCollection<StaticGalaxyLayoutEntry> galaxyLayout)
     {
+        ResolvedContentCatalog catalog = content.Catalog;
         galaxyLayout = Array.AsReadOnly(Array.Empty<StaticGalaxyLayoutEntry>());
         string source = $"{scenario.PackageId}/scenario/{scenario.Id}";
         bool declaresConnectorTopology =
@@ -211,8 +212,9 @@ public static partial class StaticNewGameLoader
             ComposePrincipals(catalog, scenario, source, diagnostics);
         MaterialInventoryCompatibilityMap materials = ComposeStationMaterials(catalog, scenario, diagnostics);
         Dictionary<QualifiedContentKey, ShipDesign> designs =
-            ComposeShipDesigns(catalog, scenario, source, materials, diagnostics);
-        SensorDeployableDefinition[] deployables = ComposeSensorDeployables(catalog, scenario, diagnostics);
+            ComposeShipDesigns(catalog, scenario, materials, diagnostics);
+        SensorDeployableDefinition[] deployables = ComposeSensorDeployables(catalog,
+            SelectedDefinitionKeys(scenario, SensorDeployableKind), diagnostics);
         CargoDispositionPolicy? cargoPolicy = ComposeCargoPolicy(catalog, scenario, diagnostics);
         if (!TryDefinitionReference(
                 scenario.Values,
@@ -291,7 +293,20 @@ public static partial class StaticNewGameLoader
                 playerSource,
                 deployables,
                 cargoPolicy: cargoPolicy, stations: stations, dialogueDefinitions: dialogueDefinitions,
-                stationInventories: stationInventories);
+                stationInventories: stationInventories)
+            {
+                // Capture the allocation results here because runtime IDs can outlive the scenario.
+                AuthoredSaveContent = new AuthoredSaveContent(content,
+                    new ReadOnlyDictionary<ConstructionDesignId, QualifiedContentKey>(
+                        designs.ToDictionary(pair => pair.Value.Id, pair => pair.Key)),
+                    new ReadOnlyDictionary<PrincipalId, QualifiedContentKey>(
+                        principals.ToDictionary(pair => pair.Value.Id, pair => pair.Key)),
+                    policyKey!,
+                    new ReadOnlyDictionary<MaterialId, QualifiedContentKey>(
+                        materials.Mappings.ToDictionary(pair => pair.Key, pair => pair.Value.Key)),
+                    new ReadOnlyDictionary<string, SystemId>(
+                        systems.ToDictionary(pair => pair.Key, pair => pair.Value.Id, StringComparer.Ordinal))),
+            };
         }
         catch (Exception exception) when (exception is ArgumentException or OverflowException)
         {
@@ -302,11 +317,10 @@ public static partial class StaticNewGameLoader
 
     /// <summary>Resolves explicit portable sensor capabilities without inventing tuning or item stock.</summary>
     private static SensorDeployableDefinition[] ComposeSensorDeployables(
-        ResolvedContentCatalog catalog, StaticScenarioSource scenario, List<ContentDiagnostic> diagnostics)
+        ResolvedContentCatalog catalog, IEnumerable<QualifiedContentKey> keys, List<ContentDiagnostic> diagnostics)
     {
         var definitions = new List<SensorDeployableDefinition>();
-        foreach (QualifiedContentKey key in scenario.References.Where(key => key.ContentKind.Value == SensorDeployableKind)
-            .OrderBy(key => key.ToString(), StringComparer.Ordinal))
+        foreach (QualifiedContentKey key in keys.OrderBy(key => key.ToString(), StringComparer.Ordinal))
         {
             ContentDefinitionSource definition = catalog.Definitions[key];
             if (!TryObjectProperties(definition.Values,
@@ -334,38 +348,30 @@ public static partial class StaticNewGameLoader
         string source,
         List<ContentDiagnostic> diagnostics)
     {
-        QualifiedContentKey[] keys = scenario.References
-            .Where(key => key.ContentKind.Value == PrincipalKind)
-            .OrderBy(key => key.ToString(), StringComparer.Ordinal)
-            .ToArray();
-        var principals = new Dictionary<QualifiedContentKey, PrincipalDefinition>();
-        for (int index = 0; index < keys.Length; index++)
-        {
-            QualifiedContentKey key = keys[index];
-            if (!catalog.Definitions.TryGetValue(key, out ContentDefinitionSource? definition))
-            {
-                diagnostics.Add(Diagnostic(source, key.ToString(), "The principal definition is not present in the resolved catalog."));
-                continue;
-            }
-
-            if (!TryObjectProperties(definition.Values, [], key.ToString(), "$definition.values", diagnostics))
-            {
-                continue;
-            }
-
-            principals.Add(
-                key,
-                new PrincipalDefinition(
-                    new PrincipalId(checked((uint)index + 1)),
-                    new PrincipalContentId(key.LocalId.Value),
-                    definition.InvariantFallback));
-        }
+        var bindings = SelectedDefinitionKeys(scenario, PrincipalKind).Select((key, index) =>
+            KeyValuePair.Create(new PrincipalId(checked((uint)index + 1)), key));
+        Dictionary<QualifiedContentKey, PrincipalDefinition> principals = ComposePrincipals(catalog, bindings, diagnostics);
 
         if (principals.Count == 0)
         {
             diagnostics.Add(Diagnostic(source, "$scenario.references", "The static scenario must select at least one principal definition."));
         }
 
+        return principals;
+    }
+
+    /// <summary>Admits selected principal bodies with the numeric identities supplied by the caller.</summary>
+    private static Dictionary<QualifiedContentKey, PrincipalDefinition> ComposePrincipals(
+        ResolvedContentCatalog catalog, IEnumerable<KeyValuePair<PrincipalId, QualifiedContentKey>> bindings,
+        List<ContentDiagnostic> diagnostics)
+    {
+        var principals = new Dictionary<QualifiedContentKey, PrincipalDefinition>();
+        foreach ((PrincipalId id, QualifiedContentKey key) in bindings.OrderBy(binding => binding.Key.Value))
+        {
+            ContentDefinitionSource definition = catalog.Definitions[key];
+            if (TryObjectProperties(definition.Values, [], key.ToString(), "$definition.values", diagnostics))
+                principals.Add(key, new PrincipalDefinition(id, new PrincipalContentId(key.LocalId.Value), definition.InvariantFallback));
+        }
         return principals;
     }
 
@@ -376,24 +382,25 @@ public static partial class StaticNewGameLoader
     private static Dictionary<QualifiedContentKey, ShipDesign> ComposeShipDesigns(
         ResolvedContentCatalog catalog,
         StaticScenarioSource scenario,
-        string source,
         MaterialInventoryCompatibilityMap materials,
-        List<ContentDiagnostic> diagnostics)
+        List<ContentDiagnostic> diagnostics) =>
+        ComposeShipDesigns(catalog, SelectedDefinitionKeys(scenario, ShipDesignKind).Select((key, index) =>
+            KeyValuePair.Create(new ConstructionDesignId(checked((uint)index + 1)), key)), materials, diagnostics);
+
+    /// <summary>Resolves the recipe and capabilities using the exact supplied design and material identities.</summary>
+    private static Dictionary<QualifiedContentKey, ShipDesign> ComposeShipDesigns(
+        ResolvedContentCatalog catalog, IEnumerable<KeyValuePair<ConstructionDesignId, QualifiedContentKey>> bindings,
+        MaterialInventoryCompatibilityMap materials, List<ContentDiagnostic> diagnostics)
     {
-        QualifiedContentKey[] keys = scenario.References
-            .Where(key => key.ContentKind.Value == ShipDesignKind)
-            .OrderBy(key => key.ToString(), StringComparer.Ordinal)
-            .ToArray();
         var designs = new Dictionary<QualifiedContentKey, ShipDesign>();
-        for (int index = 0; index < keys.Length; index++)
+        foreach ((ConstructionDesignId id, QualifiedContentKey key) in bindings.OrderBy(binding => binding.Key.Value))
         {
-            QualifiedContentKey key = keys[index];
-            if (!catalog.Definitions.TryGetValue(key, out ContentDefinitionSource? definition)
-                || !TryShipDesignProperties(
-                    definition?.Values,
+            ContentDefinitionSource definition = catalog.Definitions[key];
+            if (!TryShipDesignProperties(
+                    definition.Values,
                     key.ToString(),
                     diagnostics)
-                || !TryPositiveUInt64(definition!.Values, "cargoCapacity", key.ToString(), "$definition.values.cargoCapacity", diagnostics, out ulong capacity)
+                || !TryPositiveUInt64(definition.Values, "cargoCapacity", key.ToString(), "$definition.values.cargoCapacity", diagnostics, out ulong capacity)
                 || !TryPositiveUInt64(definition.Values, "requiredWork", key.ToString(), "$definition.values.requiredWork", diagnostics, out ulong work)
                 || !TryUInt64(definition.Values, "sensorRadiusMeters", key.ToString(), "$definition.values.sensorRadiusMeters", diagnostics, out ulong sensorRadius)
                 || !TryUInt64(definition.Values, "pickupRangeMeters", key.ToString(), "$definition.values.pickupRangeMeters", diagnostics, out ulong pickupRange)
@@ -418,7 +425,7 @@ public static partial class StaticNewGameLoader
             designs.Add(
                 key,
                 new ShipDesign(
-                    new ConstructionDesignId(checked((uint)index + 1)),
+                    id,
                     definition.InvariantFallback,
                     new ConstructionRecipe(inputs, new Work(work)),
                     new Quantity(capacity),

@@ -465,9 +465,8 @@ public sealed class CargoCollectionOrderTests
 
     private static InertSaveDocument Encode(GameSession session)
     {
-        CheckpointResult<GameSessionCheckpoint> checkpoint = session.CaptureCheckpoint();
-        Assert.True(checkpoint.IsSuccess, checkpoint.Failure?.Message);
-        CheckpointResult<InertSaveDocument> result = GameSessionSaveCodec.Encode(checkpoint.Value!, SaveMetadata, SaveLimits);
+        CheckpointResult<InertSaveDocument> result = SaveContentTestFixture.Encode(session, SaveMetadata, SaveLimits,
+            new PhysicalDefinitionCatalog([Item]));
         Assert.True(result.IsSuccess, result.Failure?.Message);
         return result.Value!;
     }
@@ -482,7 +481,8 @@ public sealed class CargoCollectionOrderTests
         bytes.Position = 0;
         SaveReadResult decoded = SaveJsonCodec.Read(bytes, SaveLimits, new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []));
         Assert.True(decoded.IsSuccess, decoded.Failure?.Message);
-        CheckpointResult<GameSession> restored = GameSessionSaveCodec.Restore(decoded.Document!, SaveLimits, definitions: new PhysicalDefinitionCatalog([Item]));
+        CheckpointResult<GameSession> restored = SaveContentTestFixture.Restore(decoded.Document!, SaveLimits, session,
+            definitions: new PhysicalDefinitionCatalog([Item]));
         Assert.True(restored.IsSuccess, restored.Failure?.Path + ": " + restored.Failure?.Message);
         return restored.Value!;
     }

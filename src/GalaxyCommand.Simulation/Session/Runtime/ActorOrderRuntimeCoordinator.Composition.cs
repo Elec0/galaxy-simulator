@@ -366,8 +366,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
             return CheckpointResult<ActorOrderRuntimeCoordinator>.Rejected(policies.Failure!);
         }
 
-        // A deployable's physical meaning is saved with its independent definition.
-        // Explicit caller catalogs may add other inventory kinds but cannot replace that meaning.
+        // The typed checkpoint supplies the resolved station and sensor definitions.
+        // Explicit caller catalogs may add other inventory kinds but cannot replace them.
         if (checkpoint.Stations is { Setup: { } stationSetup })
         {
             foreach ((MaterialId material, PhysicalDefinition physical) in stationSetup.Materials.Mappings)

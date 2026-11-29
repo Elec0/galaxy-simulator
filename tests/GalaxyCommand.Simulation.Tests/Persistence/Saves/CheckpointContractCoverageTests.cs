@@ -230,6 +230,8 @@ public sealed class CheckpointContractCoverageTests
         // Object collection uses its exact observed object as its target; maneuver generation comes from its event.
         || type == typeof(ShipActionIntent.CollectObject) && property.Name == "LastObservedObjectEntityId"
         || type == typeof(SpatialMovementEvent.Maneuver) && property.Name == "Generation"
+        // The content envelope and supplied catalog reconstruct composition provenance.
+        || type == typeof(GameSessionCheckpoint) && property.Name == nameof(GameSessionCheckpoint.AuthoredContent)
         // Unclaimed custody deliberately has no controlling principal.
         || type == typeof(InventoryCustody.Unclaimed) && property.Name == "ControllingPrincipalId";
 

@@ -225,9 +225,8 @@ public sealed class FullDomainObservationTests
 
     private static InertSaveDocument Encode(GameSession session)
     {
-        CheckpointResult<GameSessionCheckpoint> checkpoint = session.CaptureCheckpoint();
-        Assert.True(checkpoint.IsSuccess, checkpoint.Failure?.Message);
-        CheckpointResult<InertSaveDocument> encoded = GameSessionSaveCodec.Encode(checkpoint.Value!, Metadata, Limits);
+        CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(session, Metadata, Limits,
+            new PhysicalDefinitionCatalog([MetalDefinition, Sensor.Physical]));
         Assert.True(encoded.IsSuccess, encoded.Failure?.Message);
         return encoded.Value!;
     }
@@ -240,7 +239,7 @@ public sealed class FullDomainObservationTests
         bytes.Position = 0;
         SaveReadResult decoded = SaveJsonCodec.Read(bytes, Limits, new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []));
         Assert.True(decoded.IsSuccess, decoded.Failure?.Message);
-        CheckpointResult<GameSession> restored = GameSessionSaveCodec.Restore(decoded.Document!, Limits,
+        CheckpointResult<GameSession> restored = SaveContentTestFixture.Restore(decoded.Document!, Limits, session,
             definitions: new PhysicalDefinitionCatalog([MetalDefinition, Sensor.Physical]), interactionExecution: execution);
         Assert.True(restored.IsSuccess, restored.Failure?.Path + ": " + restored.Failure?.Message);
         return restored.Value!;

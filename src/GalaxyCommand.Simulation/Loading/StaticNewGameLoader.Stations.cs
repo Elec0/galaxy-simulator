@@ -6,13 +6,19 @@ public static partial class StaticNewGameLoader
 {
     /// <summary>Allocates the selected material key table once, independently of document order or recipe traversal.</summary>
     private static MaterialInventoryCompatibilityMap ComposeStationMaterials(ResolvedContentCatalog catalog,
-        StaticScenarioSource scenario, List<ContentDiagnostic> diagnostics)
+        StaticScenarioSource scenario, List<ContentDiagnostic> diagnostics) =>
+        ComposeStationMaterials(catalog, SelectedDefinitionKeys(scenario, "material").Select((key, index) =>
+            KeyValuePair.Create(new MaterialId(checked((uint)index + 1)), key)), diagnostics);
+
+    /// <summary>Checks the legacy storage contract before associating authored materials with the supplied numeric IDs.</summary>
+    private static MaterialInventoryCompatibilityMap ComposeStationMaterials(ResolvedContentCatalog catalog,
+        IEnumerable<KeyValuePair<MaterialId, QualifiedContentKey>> bindings, List<ContentDiagnostic> diagnostics)
     {
-        var ids = new IdSequence<MaterialId>();
         var mappings = new List<KeyValuePair<MaterialId, PhysicalDefinition>>();
-        foreach (var definition in StationSources(catalog, scenario, "material"))
+        foreach ((MaterialId id, QualifiedContentKey key) in bindings.OrderBy(binding => binding.Key.Value))
         {
-            string source = definition.Key.ToString();
+            ContentDefinitionSource definition = catalog.Definitions[key];
+            string source = key.ToString();
             if (!TryObjectProperties(definition.Values, ["holdingKind", "capacityCost"], source, "$definition.values", diagnostics)
                 || !TryString(definition.Values, "holdingKind", source, "$definition.values.holdingKind", diagnostics, out string? kind)
                 || !TryUInt64(definition.Values, "capacityCost", source, "$definition.values.capacityCost", diagnostics, out ulong capacity)) continue;
@@ -21,45 +27,46 @@ public static partial class StaticNewGameLoader
                 diagnostics.Add(Diagnostic(source, "$definition.values", "Materials require explicitly authored fungible, one-unit compatibility storage."));
                 continue;
             }
-            mappings.Add(new(ids.Allocate(), new PhysicalDefinition(definition.Key, PhysicalHoldingKind.Fungible, new(capacity))));
+            mappings.Add(new(id, new PhysicalDefinition(key, PhysicalHoldingKind.Fungible, new(capacity))));
         }
         return new(mappings);
     }
 
     /// <summary>Composes closed structural definitions, then applies the existing cross-definition and session admission validators.</summary>
     private static StationDefinitionCatalog? ComposeStationDefinitions(ResolvedContentCatalog catalog,
-        StaticScenarioSource scenario, MaterialInventoryCompatibilityMap materials, IReadOnlyDictionary<string, StarSystem> systems,
-        IReadOnlyDictionary<QualifiedContentKey, ShipDesign> designs, List<ContentDiagnostic> diagnostics)
+        IEnumerable<QualifiedContentKey> stationKeys, IEnumerable<QualifiedContentKey> moduleKeys,
+        MaterialInventoryCompatibilityMap materials, IReadOnlyDictionary<string, SystemId> systems,
+        IReadOnlyDictionary<QualifiedContentKey, ShipDesign> designs, string source, string path, List<ContentDiagnostic> diagnostics)
     {
         var modules = new List<StationModuleDefinition>();
         var stations = new List<StationDefinition>();
-        foreach (var definition in StationSources(catalog, scenario, "station-module"))
+        foreach (QualifiedContentKey key in moduleKeys.OrderBy(key => key.ToString(), StringComparer.Ordinal))
         {
-            var module = ComposeStationModule(definition, materials, designs, diagnostics);
+            var module = ComposeStationModule(catalog.Definitions[key], materials, designs, diagnostics);
             if (module is not null) modules.Add(module);
         }
-        foreach (var definition in StationSources(catalog, scenario, "station"))
+        foreach (QualifiedContentKey key in stationKeys.OrderBy(key => key.ToString(), StringComparer.Ordinal))
         {
-            var station = ComposeStationBase(definition, materials, systems, diagnostics);
+            var station = ComposeStationBase(catalog.Definitions[key], materials, systems, diagnostics);
             if (station is not null) stations.Add(station);
         }
         if (diagnostics.Count != 0) return null;
         try
         {
             var result = new StationDefinitionCatalog(stations, modules);
-            result.ValidateForSession(materials, systems.Values.Select(system => system.Id));
+            result.ValidateForSession(materials, systems.Values);
             return result;
         }
         catch (Exception exception) when (exception is ArgumentException or OverflowException)
         {
-            diagnostics.Add(Diagnostic($"{scenario.PackageId}/scenario/{scenario.Id}", "$scenario.values.stationRuntime", "Station definitions violate composition, material, placement or staging invariants."));
+            diagnostics.Add(Diagnostic(source, path, "Station definitions violate composition, material, placement or staging invariants."));
             return null;
         }
     }
 
     /// <summary>Requires all base capability and recovery values explicitly, including empty placement restrictions.</summary>
     private static StationDefinition? ComposeStationBase(ContentDefinitionSource definition,
-        MaterialInventoryCompatibilityMap materials, IReadOnlyDictionary<string, StarSystem> systems, List<ContentDiagnostic> diagnostics)
+        MaterialInventoryCompatibilityMap materials, IReadOnlyDictionary<string, SystemId> systems, List<ContentDiagnostic> diagnostics)
     {
         string source = definition.Key.ToString();
         const string path = "$definition.values";
@@ -132,7 +139,14 @@ public static partial class StaticNewGameLoader
         if (!TryDefinitionReference(stationRuntime, "storageLossPolicy", "station-storage-loss-policy", scenario.References,
             $"{scenario.PackageId}/scenario/{scenario.Id}", "$scenario.values.stationRuntime.storageLossPolicy", diagnostics, out var key)
             || !catalog.Definitions.TryGetValue(key!, out var definition)) return null;
-        string source = key!.ToString();
+        return ComposeStationLossPolicy(definition, diagnostics);
+    }
+
+    /// <summary>Admits the exact authored loss cutoff and behavior version independently of setup.</summary>
+    private static StationStorageLossPolicy? ComposeStationLossPolicy(ContentDefinitionSource definition,
+        List<ContentDiagnostic> diagnostics)
+    {
+        string source = definition.Key.ToString();
         var values = definition.Values;
         if (!TryObjectProperties(values, ["behaviorVersion", "cutoffNumerator", "cutoffDenominator"], source, "$definition.values", diagnostics)
             || !TryUInt64(values, "behaviorVersion", source, "$definition.values.behaviorVersion", diagnostics, out ulong version)
@@ -143,7 +157,7 @@ public static partial class StaticNewGameLoader
             diagnostics.Add(Diagnostic(source, "$definition.values", "The loss behavior or exact cutoff fraction is unsupported."));
             return null;
         }
-        return new(key, (int)version, numerator, denominator);
+        return new(definition.Key, (int)version, numerator, denominator);
     }
 
     /// <summary>Admits only a complete positive-work recipe, with checked totals and declared material references.</summary>
@@ -226,7 +240,7 @@ public static partial class StaticNewGameLoader
     }
 
     /// <summary>Resolves authored system strings and exact circles without inferring territory permissions.</summary>
-    private static bool TryStationPlacement(ContentObjectValue? value, IReadOnlyDictionary<string, StarSystem> systems,
+    private static bool TryStationPlacement(ContentObjectValue? value, IReadOnlyDictionary<string, SystemId> systems,
         string source, List<ContentDiagnostic> diagnostics, out StationPlacementRules? placement)
     {
         placement = null;
@@ -238,7 +252,7 @@ public static partial class StaticNewGameLoader
         var ids = new HashSet<SystemId>();
         foreach (var item in allowed!.Items)
         {
-            if (item is not ContentStringValue text || !systems.TryGetValue(text.Value, out var system) || !ids.Add(system.Id))
+            if (item is not ContentStringValue text || !systems.TryGetValue(text.Value, out var system) || !ids.Add(system))
             {
                 diagnostics.Add(Diagnostic(source, $"{path}.allowedSystems", "Allowed systems must be unique selected scenario system strings."));
                 return false;
@@ -249,7 +263,7 @@ public static partial class StaticNewGameLoader
     }
 
     /// <summary>Admits system-local signed integral centers and unsigned radii, including exact zero-radius points.</summary>
-    private static bool TryStationRegions(ContentObjectValue owner, string name, IReadOnlyDictionary<string, StarSystem> systems,
+    private static bool TryStationRegions(ContentObjectValue owner, string name, IReadOnlyDictionary<string, SystemId> systems,
         string source, List<ContentDiagnostic> diagnostics, out StationPlacementRegion[] regions)
     {
         regions = [];
@@ -270,14 +284,13 @@ public static partial class StaticNewGameLoader
                 diagnostics.Add(Diagnostic(source, $"{entryPath}.system", "The region references an unknown scenario system."));
                 return false;
             }
-            result.Add(new(new(system.Id, new(new(x), new(y))), radius));
+            result.Add(new(new(system, new(new(x), new(y))), radius));
         }
         regions = result.ToArray();
         return true;
     }
 
     /// <summary>Enumerates the already-expanded selected reference closure in stable qualified-key order.</summary>
-    private static IEnumerable<ContentDefinitionSource> StationSources(ResolvedContentCatalog catalog, StaticScenarioSource scenario, string kind) =>
-        scenario.References.Where(key => key.ContentKind.Value == kind).OrderBy(key => key.ToString(), StringComparer.Ordinal)
-            .Select(key => catalog.Definitions[key]);
+    private static IEnumerable<QualifiedContentKey> SelectedDefinitionKeys(StaticScenarioSource scenario, string kind) =>
+        scenario.References.Where(key => key.ContentKind.Value == kind).OrderBy(key => key.ToString(), StringComparer.Ordinal);
 }

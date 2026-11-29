@@ -9,6 +9,37 @@ public sealed class PreviewStationDialogueTests
         Guid.Parse("bd3fcda3-dd3b-4e05-b516-730c4ff091cc"), DateTimeOffset.UnixEpoch, "preview-station-dialogue-test");
 
     [Fact]
+    public void AuthoredSaveRecordsContentInventoryAndOmitsEmbeddedShipDesign()
+    {
+        using GameSession session = Create(Load());
+        var root = Encode(session).Root;
+        var checkpoint = root.GetProperty("checkpoint");
+        var shipDesigns = checkpoint.GetProperty("runtimePolicies").GetProperty("shipDefinitions");
+        var inventory = root.GetProperty("compatibility").GetProperty("content");
+        var keys = inventory.GetProperty("definitions").EnumerateArray()
+            .Select(entry => entry.GetProperty("key").GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal("galaxy-command.preview", Assert.Single(inventory.GetProperty("packages").EnumerateArray())
+            .GetProperty("id").GetString());
+        Assert.NotEmpty(shipDesigns.EnumerateArray());
+        foreach (var shipDesign in shipDesigns.EnumerateArray())
+        {
+            Assert.Contains(shipDesign.GetProperty("key").GetString(), keys);
+            Assert.False(shipDesign.TryGetProperty("maneuverCapability", out _));
+        }
+
+        var relationship = checkpoint.GetProperty("relationships");
+        Assert.Contains(relationship.GetProperty("standingPolicy").GetString(), keys);
+        var principals = relationship.GetProperty("principals").EnumerateArray();
+        Assert.All(principals, principal =>
+        {
+            Assert.Contains(principal.GetProperty("key").GetString(), keys);
+            Assert.False(principal.TryGetProperty("name", out _));
+        });
+        Assert.Contains("galaxy-command.preview/station/aster-relay", keys);
+        Assert.DoesNotContain("galaxy-command.preview/dialogue/station-greeting", keys);
+    }
+
+    [Fact]
     public void AuthoredPreviewStationsStartOperationalWithEmptyOwnedInventoriesAndRestoreWithoutReseeding()
     {
         GameSessionSetup setup = Load();
@@ -233,7 +264,7 @@ public sealed class PreviewStationDialogueTests
         bytes.Position = 0;
         SaveReadResult decoded = SaveJsonCodec.Read(bytes, Limits, new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []));
         Assert.True(decoded.IsSuccess, decoded.Failure?.Message);
-        CheckpointResult<GameSession> restored = GameSessionSaveCodec.Restore(decoded.Document!, Limits,
+        CheckpointResult<GameSession> restored = SaveContentTestFixture.Restore(decoded.Document!, Limits, session,
             definitions: new PhysicalDefinitionCatalog(setup.SensorDeployableDefinitions.Select(definition => definition.Physical)),
             materialCompatibility: setup.Stations!.Materials, dialogueDefinitions: setup.DialogueDefinitions);
         Assert.True(restored.IsSuccess, restored.Failure?.Path + ": " + restored.Failure?.Message);
@@ -243,7 +274,7 @@ public sealed class PreviewStationDialogueTests
 
     private static InertSaveDocument Encode(GameSession session)
     {
-        CheckpointResult<InertSaveDocument> result = GameSessionSaveCodec.Encode(Capture(session), Metadata, Limits);
+        CheckpointResult<InertSaveDocument> result = SaveContentTestFixture.Encode(session, Metadata, Limits);
         Assert.True(result.IsSuccess, result.Failure?.Path + ": " + result.Failure?.Message);
         return result.Value!;
     }

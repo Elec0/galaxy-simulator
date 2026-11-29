@@ -45,7 +45,10 @@ public static partial class StaticNewGameLoader
             return false;
         }
         StationStorageLossPolicy? policy = ComposeStationLossPolicy(catalog, scenario, runtime!, diagnostics);
-        StationDefinitionCatalog? definitions = ComposeStationDefinitions(catalog, scenario, materials, systems, designs, diagnostics);
+        StationDefinitionCatalog? definitions = ComposeStationDefinitions(catalog,
+            SelectedDefinitionKeys(scenario, "station"), SelectedDefinitionKeys(scenario, "station-module"),
+            materials, systems.ToDictionary(pair => pair.Key, pair => pair.Value.Id, StringComparer.Ordinal),
+            designs, source, path, diagnostics);
         if (policy is null || definitions is null || diagnostics.Count > 0) return false;
         definitions.ValidateForSession(materials, systems.Values.Select(system => system.Id));
         bool hasProviders = definitions.Modules.Any(module => module.ProductionProvider is not null || module.ShipConstructionProvider is not null);

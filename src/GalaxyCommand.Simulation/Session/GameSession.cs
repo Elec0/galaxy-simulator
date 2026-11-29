@@ -10,6 +10,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     private readonly DeterministicRandomOwner _random;
     private readonly GameplayCommandProcessor _commands;
     private readonly SpatialInteractionRegistration _spatialInteractions;
+    private readonly AuthoredSaveContent? _authoredSaveContent;
 
     /// <summary>Fixed host performance binding, deliberately absent from authoritative checkpoints.</summary>
     internal InteractionBatchExecution? InteractionExecution { get; }
@@ -30,6 +31,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         InteractionBatchExecution? interactionExecution)
     {
         ArgumentNullException.ThrowIfNull(setup);
+        _authoredSaveContent = setup.AuthoredSaveContent;
         InteractionExecution = interactionExecution;
         _spatialInteractions = new SpatialInteractionRegistration();
         _facts = new GameFactStore(setup.FactRetentionCapacity);
@@ -60,8 +62,10 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         InteractionBatchExecution? interactionExecution,
         PlayerObservationCheckpoint observation,
         DialogueOwner dialogue,
-        DialogueDefinitionCatalog dialogueDefinitions)
+        DialogueDefinitionCatalog dialogueDefinitions,
+        AuthoredSaveContent? authoredSaveContent)
     {
+        _authoredSaveContent = authoredSaveContent;
         InteractionExecution = interactionExecution;
         _spatialInteractions = spatialInteractions;
         _facts = facts;
@@ -324,7 +328,8 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
             _spatialInteractions.CaptureCheckpoint(),
             new PlayerObservationCheckpoint(3, value.Relationships.PlayerPrincipalId, _playerCommandSource,
                 Array.AsReadOnly(_deployableObservations.Values.OrderBy(item => item.View.EntityId.Value).ToArray()),
-                Array.AsReadOnly(_stationObservations.Values.OrderBy(item => item.View.EntityId.Value).ToArray())), value.Cargo, value.CargoCollectionAttempts, value.CargoCollectionTargets, value.Stations, value.StationTargetContinuation, _dialogue.CaptureCheckpoint());
+                Array.AsReadOnly(_stationObservations.Values.OrderBy(item => item.View.EntityId.Value).ToArray())), value.Cargo, value.CargoCollectionAttempts, value.CargoCollectionTargets, value.Stations, value.StationTargetContinuation, _dialogue.CaptureCheckpoint())
+            { AuthoredContent = _authoredSaveContent };
         return CheckpointResult<GameSessionCheckpoint>.Success(checkpoint);
     }
 
@@ -530,7 +535,8 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
                     interactionExecution,
                     observation,
                     dialogue.Value!,
-                    dialogueDefinitions));
+                    dialogueDefinitions,
+                    checkpoint.AuthoredContent));
         }
         catch (InvalidOperationException error)
         {

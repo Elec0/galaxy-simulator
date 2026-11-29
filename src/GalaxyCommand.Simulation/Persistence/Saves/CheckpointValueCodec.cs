@@ -26,6 +26,15 @@ internal sealed class CheckpointValueCodec
     private readonly Dictionary<Type, PropertyInfo> _scalars = [];
     private readonly Dictionary<Type, (string Token, Type Type)[]> _unions = [];
     private readonly Dictionary<Type, (string Token, object Value)[]> _enums = [];
+    private SaveContentReferences? _content;
+
+    /// <summary>Uses the frozen contracts with an operation-local reference resolver.</summary>
+    internal CheckpointValueCodec WithContent(SaveContentReferences content)
+    {
+        var codec = (CheckpointValueCodec)MemberwiseClone();
+        codec._content = content;
+        return codec;
+    }
 
     private sealed record ObjectContract(PropertyInfo[] Properties, NullabilityInfo[] Nullability, string[] Names,
         Func<object?[], object> Create);
@@ -78,8 +87,8 @@ internal sealed class CheckpointValueCodec
     }
 
     /// <summary>Decodes inert values without constructing runtime owners or accepting omitted fields.</summary>
-    internal T Decode<T>(JsonElement value) => (T)(Read(value, typeof(T), "$", 0)
-        ?? throw Invalid("$", "A non-null checkpoint value is required."));
+    internal T Decode<T>(JsonElement value, string path = "$") => (T)(Read(value, typeof(T), path, 0)
+        ?? throw Invalid(path, "A non-null checkpoint value is required."));
 
     /// <summary>Writes primitives, ordered collections, or an explicitly frozen object contract.</summary>
     private void Write(Utf8JsonWriter writer, object? value, Type type, string path, int depth, NullabilityInfo? nullability = null)
@@ -91,6 +100,13 @@ internal sealed class CheckpointValueCodec
             writer.WriteNullValue(); return;
         }
         type = Nullable.GetUnderlyingType(type) ?? type;
+        if (_content is not null && SaveContentReferences.WireType(type) is { } wireType)
+        {
+            object reference = _content.Reference(value, path);
+            _content.Track(reference);
+            Write(writer, reference, wireType, path, depth);
+            return;
+        }
         if (type == typeof(string)) { writer.WriteStringValue((string)value); return; }
         if (type == typeof(bool)) { writer.WriteBooleanValue((bool)value); return; }
         if (type == typeof(ulong) || type == typeof(long) || type == typeof(BigInteger) || type == typeof(UInt128) || type == typeof(Int128))
@@ -179,6 +195,12 @@ internal sealed class CheckpointValueCodec
         type = nullable ?? type;
         try
         {
+            if (_content is not null && SaveContentReferences.WireType(type) is { } wireType)
+            {
+                object reference = Read(value, wireType, path, depth)!;
+                _content.Track(reference);
+                return _content.Resolve(type, reference, path);
+            }
             if (type == typeof(string)) return value.GetString();
             if (type == typeof(bool)) return value.GetBoolean();
             if (type == typeof(int)) return value.GetInt32();

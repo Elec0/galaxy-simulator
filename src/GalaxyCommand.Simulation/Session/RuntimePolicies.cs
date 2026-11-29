@@ -177,7 +177,7 @@ internal static class RuntimePolicyManifest
     }
 
     /// <summary>Retains exact selected cargo meaning, including unreduced rational cause fractions.</summary>
-    private static CargoDispositionPolicyCheckpoint CaptureCargoPolicy(CargoDispositionPolicy policy) => new(
+    internal static CargoDispositionPolicyCheckpoint CaptureCargoPolicy(CargoDispositionPolicy policy) => new(
         policy.Key, policy.GenerationBehaviorVersion, policy.MergeBehaviorVersion,
         policy.OrderingBehaviorVersion, policy.DurationBehaviorVersion,
         Array.AsReadOnly(policy.RecoveryByCause.OrderBy(pair => pair.Key)
@@ -190,7 +190,7 @@ internal static class RuntimePolicyManifest
     /// rejects unsupported versions and malformed parameters rather than applying
     /// current launch defaults to saved objects or timers.
     /// </summary>
-    private static CheckpointResult<CargoDispositionPolicy> ResolveCargoPolicy(CargoDispositionPolicyCheckpoint checkpoint)
+    internal static CheckpointResult<CargoDispositionPolicy> ResolveCargoPolicy(CargoDispositionPolicyCheckpoint checkpoint)
     {
         const string policyPath = Path + ".cargoPolicy";
         if (checkpoint.Key is null || checkpoint.RecoveryByCause is null)
@@ -232,7 +232,7 @@ internal static class RuntimePolicyManifest
             Array.AsReadOnly(policy.AllowedDesigns.Keys.OrderBy(id => id.Value).ToArray()));
 
     /// <summary>Captures exact operational capabilities independently of producers, preserving explicit construction absence.</summary>
-    private static ShipDesignPolicyCheckpoint CaptureShipDesign(ShipDesign design) => new(
+    internal static ShipDesignPolicyCheckpoint CaptureShipDesign(ShipDesign design) => new(
         design.Id,
         design.Name,
         new ReadOnlyCollection<ConstructionInputPolicyCheckpoint?>(
