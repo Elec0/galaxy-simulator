@@ -286,7 +286,7 @@ public sealed class GameSessionInteractionRuntimeTests
         }
     }
 
-    private sealed class FailingCommitDomain : ISpatialInteractionDomainEvaluator, ISpatialInteractionEffect
+    internal sealed class FailingCommitDomain : ISpatialInteractionDomainEvaluator, ISpatialInteractionEffect
     {
         public IReadOnlyList<SpatialInteractionEffectProposal> Evaluate(InteractionSpatialReadView view,
             IReadOnlyList<InteractionCandidate> contacts) => [new(contacts[0].Key, 0, 0, this)];

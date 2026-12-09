@@ -213,7 +213,7 @@ public sealed class SaveFileStoreTests : IDisposable
         Publish,
     }
 
-    private sealed class FaultInjectingFileSystem : ISaveFileSystem
+    internal sealed class FaultInjectingFileSystem : ISaveFileSystem
     {
         private readonly PhysicalSaveFileSystem _inner = new();
         private readonly SaveFailurePoint _failurePoint;

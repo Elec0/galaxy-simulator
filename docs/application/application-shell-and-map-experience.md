@@ -106,6 +106,7 @@ stateDiagram-v2
     StartingSession --> Recovery: safe start or load failure
     Recovery --> Home: recovery returns to verified empty shell
     Recovery --> StartingSession: explicit retry or approved recovery choice
+    ActiveSession --> Home: session can no longer continue
     ActiveSession --> LeavingSession: leave or application-close request
     LeavingSession --> ActiveSession: cancel or unsuccessful save
     LeavingSession --> Home: explicit discard or successful save and leave
@@ -164,11 +165,9 @@ background. Application-close follows this same flow before process exit.
 
 ### Failure and fatal startup
 
-An invalid or failed session never enters `ActiveSession`, resumes a partial
-world, or receives a map command. The application presents a localized,
-actionable safe explanation rather than raw exception detail. It may retain a
-diagnostic record for local support, but diagnostic content is not part of the
-player-facing game state.
+A session enters `ActiveSession` only after complete construction or restore.
+The application presents a localized, actionable explanation when an operation
+fails. It may retain technical diagnostics separately for local support.
 
 `TASK-040` owns the precise recovery choices for corrupt saves, poisoned live
 state, and unavailable, incompatible, or corrupt content. This shell owns the
@@ -179,6 +178,116 @@ Fatal startup is narrower: the application cannot prepare a safe Home screen.
 It holds no live session and offers only explicit retry of application startup
 or quit. An unreadable local-preference store is not fatal when `TASK-050` can
 run with defaults and offer a later explicit reset.
+
+#### Failed-load recovery design
+
+**Accepted backup behavior.** When the primary save fails validation and a backup
+exists, show **Try backup** on the failure screen. It starts a separate load only
+when the player selects it. The backup must pass full save, content, and checkpoint
+validation before the application opens a session. An older backup may require
+different content from the primary.
+
+**Accepted messages and diagnostics.** Use the heading **Couldn't load save**
+and name the selected save when its display information is available. Every case offers
+**Back to saves**. A failed primary validation also shows the accepted
+**Try backup** action when a backup exists. If that attempt fails, use
+**Couldn't load backup** with the backup's own reason and omit **Try backup**.
+Preserve the primary and backup files.
+
+| Failed-load cause | Player message and action | Additional local diagnostic details |
+| --- | --- | --- |
+| Save selection unavailable | "This save is no longer available. Choose another save, or restore the file and try again." | Invalid slot or missing file result. |
+| Save file inaccessible | "The game couldn't read this save file. Check that its storage is available, then try again." Offer **Retry load**. | Failed storage operation and safe error category, such as access denied. |
+| Save file invalid or rejected by a reader limit | "The game couldn't read this as a Galaxy Command save. Choose another save." | Format failure kind, structured field path, and the limit hit when known. |
+| Save version unsupported | "This version of Galaxy Command can't open this save format. Open it with a game version that supports it, or choose another save." | Declared save schema version and supported version or migration route. |
+| Save upgrade fails | "The game couldn't upgrade this save. Choose another save." | Source and attempted target schema versions and the failed migration step or validation path. |
+| Saved state fails validation | "The game couldn't restore the world from this save. Choose another save." | Checkpoint failure kind, failed owner or schema path, and a safe validation reason. |
+| Saved simulation rules incompatible | "This save uses simulation rules that this version can't run. Open it with a compatible game version, or choose another save." | Runtime policy identifier and saved and supported revisions when known. |
+| Required content unavailable | "This save needs {package}, which isn't available. Restore that content, then try again." Offer **Retry load**. | Required package ID and whether registration, package access, or a dependency was missing. |
+| Required content incompatible | "The installed copy of {package} doesn't match what this save needs. Restore compatible content, then try again." Offer **Retry load**. | Package and qualified definition IDs, available versions, and the failed compatibility check. |
+| Required content unreadable or invalid | "The game couldn't read or validate {package}. Repair the game installation or reinstall the affected add-on, then try again." Use the one remedy that matches the known source. Offer **Retry load**. | Built-in or add-on origin, package-relative document, content diagnostic code, and structured field path. |
+| Content failure without a specific cause | "The game couldn't load content required by this save. Check the installed game content and add-ons, then try again." Offer **Retry load**. | The available content failure kind and safe provenance, with unresolved details omitted. |
+| Unexpected restore failure | "Something went wrong while opening this save. Try again or choose another save." Offer **Retry load**. | Restore stage, stable failure kind, and a safe error classification. |
+
+Use localized messages. Name a package only when its identity is verified.
+When a cause is known but the package is unnamed, refer to the required
+content in the message.
+**Retry load** re-reads and validates the selected file and content.
+
+The local record includes attempt time, game build, known save ID or
+slot ID, primary or backup selection, failure stage, stable failure kind, and
+the available details above. Keep identifiers and structured paths useful for
+diagnosis. Omit save payloads, authored text, full machine paths, and raw
+exception text or traces. The record stays local and outside the save.
+
+The current restore result groups missing registrations, package validation
+failures, and saved-definition mismatches under `IncompatibleContent`.
+Distinguishing them requires carrying structured loader details forward.
+Use the general content message when those details are unavailable.
+
+#### Invalid checkpoints and failed live sessions
+
+**Decision status.** The live-session behavior is accepted under `TASK-040`.
+The failed-load cases above apply to invalid checkpoints and failed backups. The
+[authoritative save boundary](../architecture/authoritative-save-boundary.md#checkpoint-timing-and-atomicity)
+requires complete validation before publishing a restored session. Once a live
+session becomes unhealthy, it cannot advance, accept commands, or produce a
+checkpoint. Recovery from that failure requires a new session.
+
+| Failure | Player experience |
+| --- | --- |
+| An operation fails and the active session remains healthy | Keep the player in the game. Explain the specific outcome when it affects them. For example, a failed autosave can report that recent progress is unsaved and the previous save is still available when one exists. |
+| An active session becomes unhealthy | Return directly to Home with a brief explanation that play stopped and unsaved progress may have been lost. Present the normal Home actions and offer **Continue from last save** when the last committed save can be identified. |
+
+When a live session can no longer continue, the application stops advancement,
+command submission, and save capture, including any pending autosave. It
+discards the failed session and its local presentation state before showing Home.
+
+The Home shortcut can point to the last committed save from any session.
+Show the save's timestamp when available. Selecting the shortcut starts a
+fresh restore through the same full validation as **Load game**. If the
+primary fails validation, the normal failure screen and accepted **Try backup**
+behavior apply.
+
+Verify that a failed autosave leaves healthy play active and preserves the
+previously committed file. Inject a live commit failure and check that it
+returns to Home without producing a save. Exercise the shortcut with a save
+from an earlier session, with and without a timestamp, and confirm that
+validation starts on explicit selection. Invalid checkpoints and failed backup
+attempts must publish no session and preserve the saved files.
+
+#### Disabling content for future loads
+
+**Owner direction.** Players must be able to disable a previously enabled mod.
+Rejecting a later load and asking the player to re-enable the mod does not by
+itself meet that requirement. Mod disablement and its save compatibility
+decisions are deferred to [TASK-129](../task-list.md#task-129). The options
+below are for that task's owner review.
+
+A healthy running session retains its resolved catalog. Manual saves and
+autosaves reflect the content and state of that session. Today a save records
+the full selected package set separately from the gameplay definitions reached
+by its checkpoint. Restore resolves the entire recorded package set before
+admitting the checkpoint, so a package's presence in the save can block
+restore even when no saved gameplay definition depends on it. See
+[saved content compatibility](gameplay-content.md#task-037-implementation-slices).
+
+| Save relationship to the mod | Option for owner review |
+| --- | --- |
+| No saved gameplay state or retained package depends on the mod | Allow the save to open without the mod when restore can establish that the remaining content and state pass full validation. This requires revisiting the exact package-set compatibility rule. |
+| Saved gameplay state or a retained package depends on the mod | Offer an explicit conversion to a separate save where supported. Preview the affected state and any replacements or removals. Define the allowed transformations per supported content kind and validate the complete result before opening it. Preserve the source save. |
+
+For the second case, decide whether converting dependent saves is a requirement
+for the initial mod-disable feature or belongs to later migration work. A
+conversion would need rules for such cases as an active ship that uses a mod
+definition or cargo that refers to a mod item. Re-enabling a mod remains an
+optional way to open the original game with its original content.
+
+Once the owner selects the scope, verification needs to cover continued play
+and save capture in the healthy session, reopening with an unused mod disabled,
+transitive dependencies, and preservation of the source save during any
+supported conversion. The approved failed-load screen remains available for
+failed validation.
 
 ## Map hierarchy and camera behavior
 

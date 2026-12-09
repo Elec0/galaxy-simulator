@@ -79,6 +79,27 @@ No task is currently selected.
 
 ## Future parking lot
 
+<a id="task-129"></a>
+
+- [ ] **TASK-129: Define mod disablement and saved-game compatibility**
+  - Support disabling previously enabled mods. Define how future loads handle
+    unused mods and saves with direct or transitive gameplay dependencies.
+    Review whether to support explicit conversion of a separate save copy.
+  - Define how a healthy running session and its saves are handled across the
+    change. Review any changes to TASK-037's package-set compatibility rule.
+  - Context: [Disabling content for future loads](application/application-shell-and-map-experience.md#disabling-content-for-future-loads) · [Saved content compatibility](application/gameplay-content.md#task-037-implementation-slices)
+
+<a id="task-128"></a>
+
+- [ ] **TASK-128: Define safe in-place recovery for live simulation failures**
+  - Identify which failures the simulation can contain before authoritative
+    changes commit, and which would need a provable return to a complete,
+    healthy state. Review the recovery scope with the owner before implementation.
+  - Specify deterministic checks for consistent owner state, commands, facts,
+    and pending work after an injected failure. Use the approved TASK-040 Home
+    flow when safe continuation cannot be established.
+  - Context: [Authoritative save boundary](architecture/authoritative-save-boundary.md#checkpoint-timing-and-atomicity) · [Live-session recovery](application/application-shell-and-map-experience.md#invalid-checkpoints-and-failed-live-sessions)
+
 - [ ] **TASK-127: Remove the single-document limit from package fingerprint normalization**
   - Keep per-source document bounds while hashing canonical definitions across
     a package. Today the combined canonical document can exceed the individual
@@ -456,6 +477,10 @@ the project-level **Near-term work** section above.
     pacing checkpoints, and `TASK-073` provides fog-of-war presentation
     records. Consume `TASK-040` recovery outcomes and `TASK-061` accessibility
     behavior without redefining either contract.
+  - Integrate and verify TASK-040's desktop recovery flows, including failed
+    autosave feedback, return to Home after a fatal session failure, explicit
+    backup and last-save restore actions, and localized messages and local
+    diagnostics using structured loader failure details.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Presentation snapshots](architecture/presentation-snapshots.md) · [Gameplay content](application/gameplay-content.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Time and pacing](application/time-and-pacing.md)
 
 - [ ] **TASK-078: Define the initial supplemental audio presentation**
@@ -546,21 +571,6 @@ the project-level **Near-term work** section above.
     `TASK-020`, and the accepted relational gameplay model before choosing
     simulation state or commands.
   - Context: [Relational gameplay model](systems/factions.md)
-
-- [ ] **TASK-040: Define player-safe recovery from corrupted sessions and content failures**
-  - Decide the player-facing flow for a poisoned live session, failed
-    checkpoint validation, and unavailable, incompatible, or corrupt built-in
-    and mod-provided content.
-  - Preserve the authoritative rule that invalid state never resumes, silently
-    repairs, or publishes a partial session. Determine the safe recovery
-    choices, diagnostic capture, actionable explanation, and how the player
-    returns to a verified session without exposing internal exception detail.
-  - Define the provenance and compatibility information needed to identify a
-    failing content source and the boundary between disabling content for a
-    future load and preserving an already-running authoritative session.
-  - Add focused failure-injection and continuity tests once the recovery
-    contract is accepted. Depends on `TASK-022`, `TASK-023`, and `TASK-037`.
-  - Context: [Authoritative save boundary](architecture/authoritative-save-boundary.md) · [Version content catalogs](task-list.md#task-037)
 
 - [ ] **TASK-051: Define docking, undocking, and berth capacity**
   - Owner explicitly deferred docking decisions while combat
@@ -785,6 +795,21 @@ the project-level **Near-term work** section above.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Gameplay content](application/gameplay-content.md) · [Presentation snapshots](architecture/presentation-snapshots.md)
 
 ## Completed foundations
+
+<a id="task-040"></a>
+
+- [x] **TASK-040: Define player-safe recovery from corrupted sessions and content failures**
+  - Approved explicit backup and last-save restore, failed-load messages and
+    local diagnostics, continued play after ordinary failures, and return to
+    Home when the live session cannot continue.
+  - Added headless failure-injection coverage for invalid primary and backup
+    checkpoints, retry after repairing required content, failed save
+    publication during healthy play, and fresh restore after a live commit
+    failure.
+  - `TASK-077` owns desktop integration and verification. Safe in-place
+    recovery is tracked by [TASK-128](#task-128), and mod disablement by
+    [TASK-129](#task-129).
+  - Context: [Failed-load recovery design](application/application-shell-and-map-experience.md#failed-load-recovery-design) · [Authoritative save boundary](architecture/authoritative-save-boundary.md)
 
 <a id="task-037"></a>
 
