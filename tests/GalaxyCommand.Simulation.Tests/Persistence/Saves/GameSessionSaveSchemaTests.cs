@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GalaxyCommand.Content;
@@ -17,6 +18,7 @@ public sealed class GameSessionSaveSchemaTests
     [InlineData("compatibility", "$.compatibility")]
     [InlineData("saveId", "$.saveId")]
     [InlineData("producer", "$.producer")]
+    [InlineData("displayName", "$.displayName")]
     public void MissingEnvelopeMemberRejectsBeforeSessionPublication(string member, string path)
     {
         using GameSession original = Create();
@@ -26,6 +28,125 @@ public sealed class GameSessionSaveSchemaTests
         Assert.False(result.IsSuccess);
         Assert.Null(result.Value);
         Assert.Equal(path, result.Failure!.Path);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void UnnamedSaveUsesItsCaptureTimestamp(string? name)
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original, Metadata with { DisplayName = name });
+
+        Assert.Equal(6, root["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(root["capturedAtUtc"]!.GetValue<string>(), root["displayName"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ExplicitSaveNameSurvivesWritingAndReading()
+    {
+        const string name = "航海 / Alpha 🚀";
+        using GameSession original = Create();
+        CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(original,
+            Metadata with { DisplayName = name }, Limits);
+        Assert.True(encoded.IsSuccess, encoded.Failure?.Path);
+        using var bytes = new MemoryStream();
+        Assert.True(SaveJsonCodec.Write(bytes, encoded.Value!, Limits).IsSuccess);
+        bytes.Position = 0;
+
+        SaveReadResult read = SaveJsonCodec.Read(bytes, Limits, new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []));
+
+        Assert.True(read.IsSuccess, read.Failure?.Path);
+        Assert.Equal(name, read.Document!.Root.GetProperty("displayName").GetString());
+    }
+
+    [Fact]
+    public void DisplayNameUsesExistingStringLimit()
+    {
+        using GameSession original = Create();
+        string name = new('a', Limits.MaximumStringLength + 1);
+
+        CheckpointResult<InertSaveDocument> result = SaveContentTestFixture.Encode(original,
+            Metadata with { DisplayName = name }, Limits);
+
+        Assert.Equal("$.displayName", result.Failure?.Path);
+    }
+
+    [Fact]
+    public void DisplayNameRejectsUnpairedSurrogateBeforeWriting()
+    {
+        using GameSession original = Create();
+        string name = new('\ud800', 1);
+
+        CheckpointResult<InertSaveDocument> result = SaveContentTestFixture.Encode(original,
+            Metadata with { DisplayName = name }, Limits);
+
+        Assert.Equal("$.displayName", result.Failure?.Path);
+    }
+
+    [Fact]
+    public void FileReaderReturnsFailureForInvalidUnicodeInDisplayName()
+    {
+        const string json = """
+            { "format": "galaxy-command-save", "schemaVersion": 6, "displayName": "\uD800" }
+            """;
+        using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(json));
+
+        SaveReadResult result = SaveJsonCodec.Read(bytes, Limits, new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []));
+
+        Assert.Equal(SaveFormatFailureKind.InvalidJson, result.Failure?.Kind);
+    }
+
+    [Fact]
+    public void ExternallyEditedDisplayNameDoesNotChangeRestoredAuthority()
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original);
+        root["displayName"] = "航海 / Alpha";
+
+        CheckpointResult<GameSession> result = Restore(root, original);
+
+        Assert.True(result.IsSuccess, result.Failure?.Path);
+        using GameSession restored = result.Value!;
+        JsonObject restoredRoot = Root(restored);
+        Assert.True(JsonNode.DeepEquals(root["checkpoint"], restoredRoot["checkpoint"]));
+        Assert.True(JsonNode.DeepEquals(root["compatibility"], restoredRoot["compatibility"]));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("5")]
+    [InlineData("\"\"")]
+    [InlineData("\"  \"")]
+    public void InvalidDisplayNameReturnsFieldDiagnostic(string json)
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original);
+        root["displayName"] = JsonNode.Parse(json);
+
+        CheckpointResult<GameSession> result = Restore(root, original);
+
+        Assert.Equal(CheckpointFailureKind.InvalidSchema, result.Failure!.Kind);
+        Assert.Equal("$.displayName", result.Failure.Path);
+    }
+
+    [Fact]
+    public void SchemaFiveIsRejectedByFileReaderAndTypedRestore()
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original);
+        root["schemaVersion"] = 5;
+        root.Remove("displayName");
+        using var bytes = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(root));
+        var migrations = new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []);
+
+        SaveReadResult read = SaveJsonCodec.Read(bytes, Limits, migrations);
+        var document = new InertSaveDocument(5, JsonSerializer.SerializeToElement(root));
+
+        Assert.Equal(SaveFormatFailureKind.UnsupportedSchemaVersion, read.Failure?.Kind);
+        Assert.Equal(CheckpointFailureKind.UnsupportedSchemaVersion,
+            GameSessionSaveCodec.Restore(document, Limits).Failure?.Kind);
     }
 
     [Theory]
@@ -238,9 +359,9 @@ public sealed class GameSessionSaveSchemaTests
     private static GameSession Create() => GameSessionTestFixture.Create(navigation:
         new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(100)));
 
-    private static JsonObject Root(GameSession session)
+    private static JsonObject Root(GameSession session, GameSessionSaveMetadata? metadata = null)
     {
-        CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(session, Metadata, Limits);
+        CheckpointResult<InertSaveDocument> encoded = SaveContentTestFixture.Encode(session, metadata ?? Metadata, Limits);
         Assert.True(encoded.IsSuccess, encoded.Failure?.Path + ": " + encoded.Failure?.Message);
         return JsonNode.Parse(encoded.Value!.Root.GetRawText())!.AsObject();
     }

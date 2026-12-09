@@ -7,8 +7,8 @@
 `TASK-050` defines the local application policy around already validated save
 files. It does not change authoritative checkpoint contents, compatibility
 validation, atomic commit mechanics, or the direct restore contract defined by
-`TASK-014` and `TASK-022`. The accepted player-visible display name requires a
-separate versioned save-envelope extension in `TASK-067`.
+`TASK-014` and `TASK-022`. `TASK-067` supplies the player-visible display name
+in the versioned save envelope.
 
 The task also owns persistence, discovery, and reset of local player
 preferences. Those preferences are device-local presentation configuration;
@@ -20,7 +20,7 @@ they are never authoritative session state or part of a save slot.
 
 | Area | Decision |
 | --- | --- |
-| Manual slots | A manual slot has a stable internal slot ID and a player-editable, non-authoritative display name stored in the save envelope. `TASK-067` owns the required strict-schema extension and migration behavior. Autosaves are distinct from manual slots. |
+| Manual slots | A manual slot has a stable internal slot ID and a player-editable, non-authoritative display name stored in the save envelope. An unnamed manual save uses its UTC capture timestamp as its display name. Autosaves are distinct from manual slots and use the same timestamp default. |
 | Manual saves | A player-initiated save never evicts a manual save. |
 | Autosave boundary | An autosave captures only a completed, healthy authoritative commit boundary, using the existing validated file-store contract. |
 | Autosave cadence and retention | Local application settings configure the interval and retention. The default interval is five real-time minutes and the default maximum is five autosaves. The interval permits one through 60 minutes and the maximum permits one through 20 autosaves; an explicit disabled setting turns autosaves off. When an interval becomes due, its write waits for the next completed healthy authoritative boundary. It never writes while the simulation is paused. Autosaves rotate within the configured maximum and manual slots are not part of that rotation. |
@@ -35,9 +35,12 @@ they are never authoritative session state or part of a save slot.
 
 ## Boundaries and player-visible behavior
 
-Save-slot discovery may present only non-authoritative information needed for a
-player to identify a save. It must not treat presentation state, local
-preferences, or diagnostic history as required to restore the session.
+Save-slot discovery uses the envelope's `displayName` to label the save and
+returns the stable slot ID and a revision token for the primary file. A change
+to `displayName` is a change to that file for stale-save detection. Discovery
+may present only non-authoritative information needed for a player to identify
+a save. It must not treat presentation state, local preferences, or diagnostic
+history as required to restore the session.
 
 An autosave is a normal validated save written to an autosave slot. Rotation
 chooses which autosave slot receives the next successful write; it cannot
@@ -79,9 +82,8 @@ those tasks define.
 
 - `TASK-022` remains responsible for strict save encoding, validation, atomic
   primary and backup publication, and direct restore mechanics.
-- `TASK-067` owns the non-authoritative save-envelope display-name schema
-  extension and migration behavior required by this task's accepted slot
-  policy.
+- `TASK-067` implemented the versioned display-name field and timestamp default.
+  `TASK-077` owns desktop naming, discovery, stale-save checks, and autosave integration.
 - `TASK-037` remains responsible for content compatibility and saved
   content-reference migration before general saved sessions are supported.
 - `TASK-040` owns player-safe recovery from failed load and invalid session or

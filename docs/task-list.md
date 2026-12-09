@@ -22,7 +22,7 @@ source of detailed scope and acceptance criteria.
 | Project scope, content, and accessibility | `TASK-023`, `TASK-043`, `TASK-044`, `TASK-045`, `TASK-048`, `TASK-061`, `TASK-063`, and `TASK-083` completed the content, static-scenario, validation, scope-review, localization, comprehensive accessibility, built-in new-game, and development-preview foundations. | `TASK-077` implements the full accessibility application contract; `TASK-078` through `TASK-080` own audio, and `TASK-081` and `TASK-082` retain deferred motion and photosensitivity design. |
 | NPCs | `TASK-015` established the ship-only NPC boundary. | `TASK-042` designs NPC decision quality and `TASK-053` autonomous work selection; neither introduces person-level state. |
 | Dialogue and randomness | `TASK-016` completed dialogue design and `TASK-065` implemented authored definitions, authoritative state, persistence, and Godot presentation. `TASK-021` and `TASK-066` completed deterministic randomness. | `TASK-125` replaces the interim dialogue chooser; `TASK-017` retains scripted initiation. |
-| Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-049` completed the application shell and minimal map, including public static topology and presentation-only galaxy coordinates. | `TASK-067` implements save-envelope display names; cross-device synchronization is out of scope. `TASK-077` implements the shell and map; `TASK-076` owns future nonpublic topology and connector discovery. |
+| Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-067` added save-envelope display names. `TASK-049` completed the application shell and minimal map design, including public static topology and presentation-only galaxy coordinates. | `TASK-077` implements the desktop save flows, shell, and map. `TASK-076` owns future nonpublic topology and connector discovery. |
 | One-shot group commands | `TASK-033` completed the authoritative explicit-selection move and current-order cancellation boundary, including the initial formation resolver and Godot selection handoff. | `TASK-086` owns any later persistent group or fleet identity and lifecycle. |
 | Inventory and economy | `TASK-041` designed generalized inventory and cargo, and `TASK-069` completed its compatible implementation. Trade uses Credits as the single unified currency. | `TASK-068` completed the [equipment and ship-slot design](systems/equipment-and-ship-slots.md); `TASK-099` owns implementation. `TASK-055` owns trade balance, pricing, and settlement design. |
 | Spatial interaction, sensors, and deployables | `TASK-019` completed moving-ship interaction design. `TASK-020` completed fog-of-war design. `TASK-074` completed the deployable, inventory, lifecycle, and sensor-handoff contract; `TASK-075` completed deployment and pickup range and action-order design. `TASK-095` completed deployable runtime, range orders, committed observation inputs and checkpoint continuity; `TASK-106` completed independent ship-definition retention. `TASK-087` completed the shared system-local coordinate-scale and motion-resolution design, while `TASK-089` and `TASK-090` completed ship thrust and maneuver-kinematics design and implementation. `TASK-071` completed shared interaction discovery, timing, deterministic evaluation, and explicit motion handoffs. `TASK-073` completed player fog of war without a general NPC knowledge model. | `TASK-068` defined installed-equipment capability contributions; `TASK-099` implements them; `TASK-046` retains frozen combat design and `TASK-103` tracks combat activation and active-domain continuation. `TASK-072` owns geometry, collision, and avoidance, `TASK-107` owns player deployment/pickup controls, `TASK-094` owns player order-failure notifications, and `TASK-088` retains late-term spatial authoring guidance. |
@@ -36,7 +36,34 @@ No task is currently selected.
 
 ## Near-term work
 
+No task is currently queued here.
+
+## Future parking lot
+
+<a id="task-129"></a>
+
+- [ ] **TASK-129: Define mod disablement and saved-game compatibility**
+  - Support disabling previously enabled mods. Define how future loads handle
+    unused mods and saves with direct or transitive gameplay dependencies.
+    Review whether to support explicit conversion of a separate save copy.
+  - Define how a healthy running session and its saves are handled across the
+    change. Review any changes to TASK-037's package-set compatibility rule.
+  - Context: [Disabling content for future loads](application/application-shell-and-map-experience.md#disabling-content-for-future-loads) · [Saved content compatibility](application/gameplay-content.md#task-037-implementation-slices)
+
+<a id="task-128"></a>
+
+- [ ] **TASK-128: Define safe in-place recovery for live simulation failures**
+  - Identify which failures the simulation can contain before authoritative
+    changes commit, and which would need a provable return to a complete,
+    healthy state. Review the recovery scope with the owner before implementation.
+  - Specify deterministic checks for consistent owner state, commands, facts,
+    and pending work after an injected failure. Use the approved TASK-040 Home
+    flow when safe continuation cannot be established.
+  - Context: [Authoritative save boundary](architecture/authoritative-save-boundary.md#checkpoint-timing-and-atomicity) · [Live-session recovery](application/application-shell-and-map-experience.md#invalid-checkpoints-and-failed-live-sessions)
+
 - [ ] **TASK-038: Implement application pause, speed, and input timing**
+  - Deferred. The combat-start adapter awaits the typed disclosure contract
+    from `TASK-046`.
   - Started the client-side pacing controller, FIFO application-input boundary,
     response-required dialogue pause handoff, and temporary bundled
     line-oriented speed-ladder file: fixed-rate advancement is replaced,
@@ -77,43 +104,11 @@ No task is currently selected.
     preference store completed by `TASK-084`, not a separate pacing-only file.
   - Context: [Time and pacing](application/time-and-pacing.md)
 
-## Future parking lot
-
-<a id="task-129"></a>
-
-- [ ] **TASK-129: Define mod disablement and saved-game compatibility**
-  - Support disabling previously enabled mods. Define how future loads handle
-    unused mods and saves with direct or transitive gameplay dependencies.
-    Review whether to support explicit conversion of a separate save copy.
-  - Define how a healthy running session and its saves are handled across the
-    change. Review any changes to TASK-037's package-set compatibility rule.
-  - Context: [Disabling content for future loads](application/application-shell-and-map-experience.md#disabling-content-for-future-loads) · [Saved content compatibility](application/gameplay-content.md#task-037-implementation-slices)
-
-<a id="task-128"></a>
-
-- [ ] **TASK-128: Define safe in-place recovery for live simulation failures**
-  - Identify which failures the simulation can contain before authoritative
-    changes commit, and which would need a provable return to a complete,
-    healthy state. Review the recovery scope with the owner before implementation.
-  - Specify deterministic checks for consistent owner state, commands, facts,
-    and pending work after an injected failure. Use the approved TASK-040 Home
-    flow when safe continuation cannot be established.
-  - Context: [Authoritative save boundary](architecture/authoritative-save-boundary.md#checkpoint-timing-and-atomicity) · [Live-session recovery](application/application-shell-and-map-experience.md#invalid-checkpoints-and-failed-live-sessions)
-
 - [ ] **TASK-127: Remove the single-document limit from package fingerprint normalization**
   - Keep per-source document bounds while hashing canonical definitions across
     a package. Today the combined canonical document can exceed the individual
     document limit even when each source document fits.
   - Context: [Deterministic content loading](application/gameplay-content.md#loading-and-deterministic-composition)
-
-<a id="task-126"></a>
-
-- [ ] **TASK-126: Establish the first released save compatibility baseline**
-  - At first public release, retain a representative save and its catalog as the
-    starting point for compatibility. When a supported released save needs
-    upgrading, add migration coverage that verifies a new save is created and
-    the source is preserved.
-  - Depends on [TASK-037](#task-037). Context: [Pre-release save policy](architecture/save-format-and-migration.md#pre-release-save-policy)
 
 - [ ] **TASK-125: Replace the interim dialogue definition and role chooser**
   - Review the intended player interaction for initiating conversations and
@@ -435,17 +430,6 @@ the project-level **Near-term work** section above.
     replication, remote authority, prediction, or rollback behavior.
   - Context: [Group and fleet commands](systems/group-and-fleet-commands.md) · [Actor control and order lifecycle](systems/actor-control-and-orders.md) · [Presentation snapshots](architecture/presentation-snapshots.md)
 
-- [ ] **TASK-067: Add player-visible save names to the strict save envelope**
-  - Extend the versioned `TASK-022` save envelope with the non-authoritative,
-    player-editable display name accepted by `TASK-050`.
-  - Define and implement strict current-schema validation and deterministic
-    migration behavior for existing saves without inventing an authoritative
-    value, changing compatibility decisions, or affecting continuation.
-  - Keep the display name separate from slot-path validation, save identity,
-    and all authoritative checkpoint state. Coordinate discovery and stale-file
-    revision tokens with the application implementation of `TASK-050`.
-  - Context: [Save slots, autosave, and local preferences](application/save-slots-and-local-preferences.md) · [Save format and migration](architecture/save-format-and-migration.md)
-
 - [ ] **TASK-077: Implement the desktop application shell and minimal map**
   - TASK-108's Godot collection controls depend on the accepted localization
     service and accessible semantic map-list foundation, which the development
@@ -481,6 +465,9 @@ the project-level **Near-term work** section above.
     autosave feedback, return to Home after a fatal session failure, explicit
     backup and last-save restore actions, and localized messages and local
     diagnostics using structured loader failure details.
+  - Use TASK-067's display names in desktop save and discovery flows. Use the
+    capture timestamp default for unnamed saves and autosaves, and preserve
+    TASK-050's stale-file detection when a primary's display name changes.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Presentation snapshots](architecture/presentation-snapshots.md) · [Gameplay content](application/gameplay-content.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Time and pacing](application/time-and-pacing.md)
 
 - [ ] **TASK-078: Define the initial supplemental audio presentation**
@@ -626,6 +613,15 @@ the project-level **Near-term work** section above.
   - Context: [Player experience](direction/player-experience.md) · [Economy](systems/economy.md) · [Factions](systems/factions.md)
 
 ### Far term
+
+<a id="task-126"></a>
+
+- [ ] **TASK-126: Establish the first released save compatibility baseline**
+  - At first public release, retain a representative save and its catalog as the
+    starting point for compatibility. When a supported released save needs
+    upgrading, add migration coverage that verifies a new save is created and
+    the source is preserved.
+  - Depends on [TASK-037](#task-037). Context: [Pre-release save policy](architecture/save-format-and-migration.md#pre-release-save-policy)
 
 - [ ] **TASK-081: Define reduced-motion behavior for concrete visual effects**
   - After an owning application or visual-effects task proposes motion,
@@ -795,6 +791,16 @@ the project-level **Near-term work** section above.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Gameplay content](application/gameplay-content.md) · [Presentation snapshots](architecture/presentation-snapshots.md)
 
 ## Completed foundations
+
+<a id="task-067"></a>
+
+- [x] **TASK-067: Add player-visible save names to the strict save envelope**
+  - Added required, non-authoritative `displayName` metadata in schema 6 using
+    the existing save string limits. Unnamed saves and autosaves use the UTC
+    capture timestamp. Schema 5 is rejected under the pre-release save policy.
+  - `TASK-077` owns desktop naming, slot discovery, revision-token checks, and
+    autosave integration.
+  - Context: [Save slots, autosave, and local preferences](application/save-slots-and-local-preferences.md) · [Save format and migration](architecture/save-format-and-migration.md)
 
 <a id="task-040"></a>
 
@@ -1385,7 +1391,7 @@ the project-level **Near-term work** section above.
 - [x] **TASK-050: Define save slots, autosave, and local preference storage**
   - Defined stable manual-slot IDs, player-editable display names, distinct
     autosaves, and manual-save retention. The display name is non-authoritative
-    save-envelope metadata; its strict-schema implementation remains `TASK-067`.
+    save-envelope metadata implemented by `TASK-067`.
   - Defined locally configurable autosaves: a five-minute real-time default,
     five retained by default, ranges of one through 60 minutes and one through
     20 saves, explicit disablement, completed-boundary capture, no paused write,

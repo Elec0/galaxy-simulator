@@ -7,7 +7,7 @@ namespace GalaxyCommand.Simulation;
 internal static class SaveFormat
 {
     internal const string Discriminator = "galaxy-command-save";
-    internal const int CurrentSchemaVersion = 5;
+    internal const int CurrentSchemaVersion = 6;
 }
 
 internal enum SaveFormatFailureKind
@@ -298,6 +298,19 @@ internal static class SaveJsonCodec
     private static readonly UTF8Encoding StrictUtf8 =
         new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    internal static bool CanEncodeUtf8(string value)
+    {
+        try
+        {
+            _ = StrictUtf8.GetByteCount(value);
+            return true;
+        }
+        catch (EncoderFallbackException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Reads one bounded JSON document, validates its generic save envelope,
     /// and deterministically migrates it to the current schema.
@@ -541,10 +554,18 @@ internal static class SaveJsonCodec
 
         if (element.ValueKind == JsonValueKind.String)
         {
-            string value = element.GetString()!;
-            return value.Length > limits.MaximumStringLength
-                ? StringTooLong(path, limits.MaximumStringLength)
-                : null;
+            try
+            {
+                string value = element.GetString()!;
+                return value.Length > limits.MaximumStringLength
+                    ? StringTooLong(path, limits.MaximumStringLength)
+                    : null;
+            }
+            catch (InvalidOperationException)
+            {
+                return new SaveFormatFailure(SaveFormatFailureKind.InvalidJson, path,
+                    "A JSON string contains invalid Unicode.");
+            }
         }
 
         if (element.ValueKind == JsonValueKind.Array)

@@ -4,7 +4,8 @@ using GalaxyCommand.Content;
 
 namespace GalaxyCommand.Simulation;
 
-internal sealed record GameSessionSaveMetadata(Guid SaveId, DateTimeOffset CapturedAtUtc, string Producer);
+internal sealed record GameSessionSaveMetadata(Guid SaveId, DateTimeOffset CapturedAtUtc, string Producer,
+    string? DisplayName = null);
 
 /// <summary>
 /// Connects the bounded reference-only save format to current owner checkpoints.
@@ -25,6 +26,12 @@ internal static class GameSessionSaveCodec
         ArgumentNullException.ThrowIfNull(limits);
         if (metadata.CapturedAtUtc.Offset != TimeSpan.Zero || string.IsNullOrWhiteSpace(metadata.Producer))
             return Reject<InertSaveDocument>("$", "UTC capture time and producer identity are required.");
+        string capturedAtUtc = metadata.CapturedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+        string displayName = string.IsNullOrWhiteSpace(metadata.DisplayName) ? capturedAtUtc : metadata.DisplayName;
+        if (displayName.Length > limits.MaximumStringLength)
+            return Reject<InertSaveDocument>("$.displayName", "The save display name exceeds the configured string length limit.");
+        if (!SaveJsonCodec.CanEncodeUtf8(displayName))
+            return Reject<InertSaveDocument>("$.displayName", "The save display name must be valid Unicode.");
         if (content is null && checkpoint.AuthoredContent is { } authored)
             content = new SaveContentContext(authored, checkpoint);
         if (content is null)
@@ -43,7 +50,8 @@ internal static class GameSessionSaveCodec
                 writer.WriteString("format", SaveFormat.Discriminator);
                 writer.WriteNumber("schemaVersion", SaveFormat.CurrentSchemaVersion);
                 writer.WriteString("saveId", metadata.SaveId.ToString("D", CultureInfo.InvariantCulture));
-                writer.WriteString("capturedAtUtc", metadata.CapturedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture));
+                writer.WriteString("capturedAtUtc", capturedAtUtc);
+                writer.WriteString("displayName", displayName);
                 writer.WriteString("producer", metadata.Producer);
                 writer.WriteStartObject("compatibility");
                 writer.WritePropertyName("runtimePolicies");
@@ -193,12 +201,15 @@ internal static class GameSessionSaveCodec
         {
             JsonElement root = document.Root;
             CheckpointValueCodec.RequireMembers(root,
-                ["format", "schemaVersion", "saveId", "capturedAtUtc", "producer", "compatibility", "checkpoint"], "$");
+                ["format", "schemaVersion", "saveId", "capturedAtUtc", "displayName", "producer", "compatibility", "checkpoint"], "$");
             string? saveId = root.GetProperty("saveId").GetString();
             if (!Guid.TryParseExact(saveId, "D", out Guid id) || id.ToString("D", CultureInfo.InvariantCulture) != saveId)
                 return Reject<SaveEnvelope>("$.saveId", "A lowercase canonical save UUID is required.");
             if (!IsUtcTimestamp(root.GetProperty("capturedAtUtc").GetString()))
                 return Reject<SaveEnvelope>("$.capturedAtUtc", "An RFC 3339 UTC capture timestamp is required.");
+            JsonElement displayName = root.GetProperty("displayName");
+            if (displayName.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(displayName.GetString()))
+                return Reject<SaveEnvelope>("$.displayName", "A nonblank save display name is required.");
             if (string.IsNullOrWhiteSpace(root.GetProperty("producer").GetString()))
                 return Reject<SaveEnvelope>("$.producer", "A producer identity is required.");
             JsonElement compatibility = root.GetProperty("compatibility");

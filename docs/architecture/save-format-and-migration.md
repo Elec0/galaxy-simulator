@@ -86,16 +86,18 @@ order:
 2. `schemaVersion`, a positive integer identifying the checkpoint schema.
 3. `saveId`, a lowercase canonical UUID that identifies this save operation.
 4. `capturedAtUtc`, an RFC 3339 UTC timestamp used only for display and support.
-5. `producer`, diagnostic build identity that never decides compatibility.
-6. `compatibility`, the runtime policy manifest, content inventory, and
+5. `displayName`, the nonblank player-visible name subject to the existing
+   save JSON string and document limits.
+6. `producer`, diagnostic build identity that never decides compatibility.
+7. `compatibility`, the runtime policy manifest, content inventory, and
    material and system identity bindings.
-7. `checkpoint`, the complete authoritative owner sections defined by
+8. `checkpoint`, the complete authoritative owner sections defined by
    `TASK-014`.
 
-`saveId`, `capturedAtUtc`, and `producer` are envelope metadata. They must not
-change continued simulation behavior. Compatibility is decided only by the
-versioned policy and content identities inside `compatibility`, never by a
-display version or CLR assembly version in `producer`.
+`saveId`, `capturedAtUtc`, `displayName`, and `producer` are envelope metadata.
+They must not change continued simulation behavior. Compatibility is decided
+only by the versioned policy and content identities inside `compatibility`,
+never by a display version or CLR assembly version in `producer`.
 
 The `checkpoint` object contains explicit named owner sections. The first
 supported schema must cover engine progress, agenda, topology, lifecycle and
@@ -323,7 +325,13 @@ Envelope metadata is supplied explicitly by the caller. Capture time must be
 UTC, save identity uses a canonical lowercase UUID, and producer identity is
 informational. None of these values selects runtime behavior.
 
-Schema 5 stores a `compatibility.content` inventory of selected package IDs,
+Schema 6 adds `displayName` at the root. The writer preserves a supplied nonblank
+name and uses the same UTC timestamp text as `capturedAtUtc` when the name is
+omitted or blank. Autosave callers omit the name to use that default. The reader
+requires the field and rejects missing, blank, or non-string values. Schema 5
+is rejected under the pre-release save policy.
+
+The schema retains a `compatibility.content` inventory of selected package IDs,
 declared package versions, and gameplay fingerprints for the transitive
 definitions the checkpoint references. It retains the assigned material IDs
 and scenario-local system bindings. Runtime policy compatibility must match
