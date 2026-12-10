@@ -3,6 +3,8 @@ using GalaxyCommand.Content;
 
 namespace GalaxyCommand.Simulation;
 
+internal sealed record StaticScenarioIdentity(PackageId PackageId, LocalContentId ScenarioId);
+
 /// <summary>Retains the exact identities assigned when the authored session was composed.</summary>
 internal sealed record AuthoredSaveContent(
     ResolvedContentSet Catalog,
@@ -10,7 +12,10 @@ internal sealed record AuthoredSaveContent(
     IReadOnlyDictionary<PrincipalId, QualifiedContentKey> Principals,
     QualifiedContentKey StandingPolicy,
     IReadOnlyDictionary<MaterialId, QualifiedContentKey> Materials,
-    IReadOnlyDictionary<string, SystemId> Systems);
+    IReadOnlyDictionary<string, SystemId> Systems)
+{
+    internal StaticScenarioIdentity? ScenarioIdentity { get; init; }
+}
 
 /// <summary>
 /// Initial authoritative spatial state for one ship. Runtime spawning remains

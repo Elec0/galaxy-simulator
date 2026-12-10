@@ -33,7 +33,23 @@ public sealed record ContentDiagnostic(
     ContentDiagnosticKind Kind,
     string Source,
     string Path,
-    string Message);
+    string Message)
+{
+    /// <summary>Gets the verified package location when the loader can attribute the diagnostic.</summary>
+    public ContentPackageDiagnosticLocation? Package { get; init; }
+
+    /// <summary>Gets the dependency identity when dependency resolution failed.</summary>
+    public PackageId? MissingDependency { get; init; }
+
+    /// <summary>Gets whether the file reader directly observed a missing file or directory.</summary>
+    public bool FileMissing { get; init; }
+
+    /// <summary>Gets whether a readable manifest declared a different identity than its registration.</summary>
+    public bool PackageIdentityMismatch { get; init; }
+}
+
+/// <summary>Attributes a content failure to an accepted manifest or a trusted package registration.</summary>
+public sealed record ContentPackageDiagnosticLocation(PackageId Id, PackageVersion? Version, string? Document);
 
 /// <summary>
 /// Returns either one completely decoded value or stable diagnostics, never a

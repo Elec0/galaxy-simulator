@@ -5,6 +5,44 @@ namespace GalaxyCommand.Simulation.Tests;
 public sealed class GamePresentationSnapshotTests
 {
     [Fact]
+    public void GenericSelectionCanonicalizesIdsAndReturnsThePermittedWorldRecord()
+    {
+        using GameSession session = CreateTwoShipSession();
+        GameSnapshot snapshot = session.CaptureSnapshot();
+        EntityId first = snapshot.Ships[0].EntityId;
+        EntityId second = snapshot.Ships[1].EntityId;
+        EntityId missing = new(99);
+        var requested = new[] { missing, second, first };
+        var request = new GamePresentationRequest(GameSessionTestFixture.Principal,
+            [GameSessionTestFixture.Ship], GameSessionTestFixture.Ship, null, 1,
+            selectedEntityIds: requested, focusedEntityId: second);
+        requested[0] = new EntityId(100);
+
+        GamePresentationSnapshot captured = session.CapturePresentation(request);
+
+        Assert.Equal(new[] { first, second, missing }, captured.EntitySelection.RequestedEntityIds);
+        Assert.Equal(new[] { first, second }, captured.EntitySelection.Resolved.Select(entity => entity.EntityId));
+        Assert.Equal(missing, Assert.Single(captured.EntitySelection.UnresolvedEntityIds));
+        var focused = Assert.IsType<GamePresentationEntity.Ship>(captured.EntitySelection.Focused);
+        Assert.Same(captured.World.Ships.Single(ship => ship.EntityId == second), focused.View);
+        Assert.Equal(SensorObservationState.Live, focused.State);
+        Assert.Equal(GameSessionTestFixture.Ship, captured.Selection.FocusedShip!.Id);
+    }
+
+    [Fact]
+    public void GenericRequestRejectsDefaultDuplicatesAndFocusOutsideSelection()
+    {
+        PrincipalId player = GameSessionTestFixture.Principal;
+        EntityId first = new(1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GamePresentationRequest(player, [], null, null, 1,
+            selectedEntityIds: [default]));
+        Assert.Throws<ArgumentException>(() => new GamePresentationRequest(player, [], null, null, 1,
+            selectedEntityIds: [first, first]));
+        Assert.Throws<ArgumentException>(() => new GamePresentationRequest(player, [], null, null, 1,
+            selectedEntityIds: [first], focusedEntityId: new(2)));
+    }
+
+    [Fact]
     public void RequestCanonicalizesSelectedShipOrderingAndResolvesFocusedDetails()
     {
         ShipId secondShip = new(2);

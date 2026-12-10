@@ -19,6 +19,7 @@ public sealed class GameSessionSaveSchemaTests
     [InlineData("saveId", "$.saveId")]
     [InlineData("producer", "$.producer")]
     [InlineData("displayName", "$.displayName")]
+    [InlineData("scenario", "$.scenario")]
     public void MissingEnvelopeMemberRejectsBeforeSessionPublication(string member, string path)
     {
         using GameSession original = Create();
@@ -138,15 +139,49 @@ public sealed class GameSessionSaveSchemaTests
         JsonObject root = Root(original);
         root["schemaVersion"] = 5;
         root.Remove("displayName");
+        root.Remove("scenario");
         using var bytes = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(root));
-        var migrations = new SaveMigrationRegistry(SaveFormat.CurrentSchemaVersion, []);
-
-        SaveReadResult read = SaveJsonCodec.Read(bytes, Limits, migrations);
+        SaveReadResult read = SaveJsonCodec.Read(bytes, Limits, GameSessionSaveCodec.Migrations);
         var document = new InertSaveDocument(5, JsonSerializer.SerializeToElement(root));
 
         Assert.Equal(SaveFormatFailureKind.UnsupportedSchemaVersion, read.Failure?.Kind);
         Assert.Equal(CheckpointFailureKind.UnsupportedSchemaVersion,
             GameSessionSaveCodec.Restore(document, Limits).Failure?.Kind);
+    }
+
+    [Theory]
+    [InlineData("[]", "$.scenario")]
+    [InlineData("{\"packageId\":\"game.core\"}", "$.scenario.scenarioId")]
+    [InlineData("{\"packageId\":\"Game.Core\",\"scenarioId\":\"minimal\"}", "$.scenario.packageId")]
+    [InlineData("{\"packageId\":\"game.core\",\"scenarioId\":null}", "$.scenario.scenarioId")]
+    public void MalformedScenarioIdentityIsRejected(string json, string path)
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original);
+        root["scenario"] = JsonNode.Parse(json);
+
+        CheckpointResult<GameSession> result = Restore(root, original);
+
+        Assert.Equal(CheckpointFailureKind.InvalidSchema, result.Failure!.Kind);
+        Assert.Equal(path, result.Failure.Path);
+    }
+
+    [Fact]
+    public void EarlierDevelopmentShapeIsRejectedWithoutMigration()
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original);
+        root["schemaVersion"] = 6;
+        root.Remove("scenario");
+        using var bytes = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(root));
+
+        SaveReadResult read = SaveJsonCodec.Read(bytes, Limits, GameSessionSaveCodec.Migrations);
+        Assert.True(read.IsSuccess, read.Failure?.Path);
+        Assert.Equal(6, read.Document!.SchemaVersion);
+
+        CheckpointResult<SaveEnvelopeMetadata> metadata = GameSessionSaveCodec.ReadMetadata(read.Document, Limits);
+        Assert.Equal(CheckpointFailureKind.InvalidSchema, metadata.Failure?.Kind);
+        Assert.Equal("$.scenario", metadata.Failure?.Path);
     }
 
     [Theory]

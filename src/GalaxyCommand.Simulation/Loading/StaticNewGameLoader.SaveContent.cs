@@ -70,7 +70,13 @@ public static partial class StaticNewGameLoader
         if (diagnostics.Count > 0)
         {
             ContentDiagnostic first = diagnostics[0];
-            return SavedDefinitionsRejected(path, $"{first.Source} {first.Path}. {first.Message}");
+            // Definition adapters supply a stable source key. Only a key in
+            // the accepted catalog can identify a package in the failure.
+            QualifiedContentKey? key = catalog.Definitions.Keys.FirstOrDefault(candidate => candidate.ToString() == first.Source);
+            SaveContentFailure? detail = key is null ? null : SaveContentFailure.ForDefinition(
+                SaveContentFailureKind.Invalid, key, ContentDiagnosticCodes.GetCode(first.Kind), content,
+                SaveContentFailure.SafeFieldPath(first));
+            return SavedDefinitionsRejected(path, $"{first.Source} {first.Path}. {first.Message}", detail);
         }
         return CheckpointResult<ResolvedSavedDefinitions>.Success(new(materials,
             new PhysicalDefinitionCatalog(materials.Mappings.Values.Concat(sensors.Select(sensor => sensor.Physical))),
@@ -78,6 +84,7 @@ public static partial class StaticNewGameLoader
             standing!, Array.AsReadOnly(sensors), stations!, cargo, loss, dialogue.Catalog!));
     }
 
-    private static CheckpointResult<ResolvedSavedDefinitions> SavedDefinitionsRejected(string path, string message) =>
-        CheckpointResult<ResolvedSavedDefinitions>.Rejected(new(path, message, CheckpointFailureKind.IncompatibleContent));
+    private static CheckpointResult<ResolvedSavedDefinitions> SavedDefinitionsRejected(string path, string message,
+        SaveContentFailure? detail = null) =>
+        CheckpointResult<ResolvedSavedDefinitions>.Rejected(new(path, message, CheckpointFailureKind.IncompatibleContent) { Content = detail });
 }

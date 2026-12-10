@@ -2,11 +2,13 @@
 
 [ext_resource type="Script" uid="uid://c11krbxbwaju2" path="res://Scripts/Main.cs" id="1_main"]
 [ext_resource type="Script" uid="uid://drjyt0ib7eg1r" path="res://Scripts/GalaxyMap.cs" id="2_map"]
+[ext_resource type="PackedScene" path="res://Scenes/Home.tscn" id="3_home"]
 
 [node name="Main" type="Node" unique_id=1130473962]
 script = ExtResource("1_main")
 
 [node name="GalaxyMap" type="Control" parent="." unique_id=914215419]
+visible = false
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -16,6 +18,7 @@ grow_vertical = 2
 script = ExtResource("2_map")
 
 [node name="Interface" type="CanvasLayer" parent="." unique_id=287721086]
+visible = false
 
 [node name="Header" type="MarginContainer" parent="Interface" unique_id=1020976169]
 offset_right = 1280.0
@@ -33,36 +36,39 @@ theme_override_constants/separation = 4
 layout_mode = 2
 theme_override_colors/font_color = Color(0.78, 0.9, 1, 1)
 theme_override_font_sizes/font_size = 28
-text = "GALAXY COMMAND"
-
-[node name="Subtitle" type="Label" parent="Interface/Header/Content" unique_id=1991419775]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.43, 0.58, 0.72, 1)
-theme_override_font_sizes/font_size = 14
-text = "DEVELOPMENT-ONLY VISUAL PREVIEW  •  AUTHORITATIVE SIMULATION CONNECTED"
 
 [node name="View" type="Label" parent="Interface/Header/Content"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.78, 0.9, 1, 1)
 theme_override_font_sizes/font_size = 14
-text = "DEVELOPMENT VISUAL PREVIEW | GALAXY"
 
 [node name="NavigationHint" type="Label" parent="Interface/Header/Content"]
 layout_mode = 2
+autowrap_mode = 3
 theme_override_colors/font_color = Color(0.4, 0.54901963, 0.64705884, 1)
 theme_override_font_sizes/font_size = 13
 
-[node name="ViewControls" type="HBoxContainer" parent="Interface/Header/Content"]
+[node name="ViewControls" type="HFlowContainer" parent="Interface/Header/Content"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="Galaxy" type="Button" parent="Interface/Header/Content/ViewControls"]
 layout_mode = 2
-text = "Galaxy"
 
 [node name="Recenter" type="Button" parent="Interface/Header/Content/ViewControls"]
 layout_mode = 2
-text = "Recenter"
+
+[node name="SaveGame" type="Button" parent="Interface/Header/Content/ViewControls"]
+layout_mode = 2
+
+[node name="LeaveGame" type="Button" parent="Interface/Header/Content/ViewControls"]
+layout_mode = 2
+
+[node name="GameMenu" type="Button" parent="Interface/Header/Content/ViewControls"]
+layout_mode = 2
+
+[node name="ActivityFeed" type="Button" parent="Interface/Header/Content/ViewControls"]
+layout_mode = 2
 
 [node name="StatusPanel" type="PanelContainer" parent="Interface" unique_id=1753963765]
 offset_left = 28.0
@@ -70,74 +76,87 @@ offset_top = 490.0
 offset_right = 832.0
 offset_bottom = 704.0
 
-[node name="Margin" type="MarginContainer" parent="Interface/StatusPanel" unique_id=1844007533]
+[node name="Scroll" type="ScrollContainer" parent="Interface/StatusPanel"]
 layout_mode = 2
+focus_mode = 2
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="Margin" type="MarginContainer" parent="Interface/StatusPanel/Scroll" unique_id=1844007533]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/margin_left = 16
 theme_override_constants/margin_top = 12
 theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 12
 
-[node name="Content" type="VBoxContainer" parent="Interface/StatusPanel/Margin" unique_id=1147546782]
+[node name="Content" type="VBoxContainer" parent="Interface/StatusPanel/Scroll/Margin" unique_id=1147546782]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="PacingControls" type="HBoxContainer" parent="Interface/StatusPanel/Margin/Content" unique_id=1232158142]
+[node name="PacingControls" type="HFlowContainer" parent="Interface/StatusPanel/Scroll/Margin/Content" unique_id=1232158142]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="State" type="Label" parent="Interface/StatusPanel/Margin/Content/PacingControls" unique_id=1741443859]
+[node name="State" type="Label" parent="Interface/StatusPanel/Scroll/Margin/Content/PacingControls" unique_id=1741443859]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.78, 0.9, 1, 1)
 theme_override_font_sizes/font_size = 14
-text = "PACE"
 
-[node name="PauseOrResume" type="Button" parent="Interface/StatusPanel/Margin/Content/PacingControls" unique_id=1249998084]
+[node name="PauseOrResume" type="Button" parent="Interface/StatusPanel/Scroll/Margin/Content/PacingControls" unique_id=1249998084]
 layout_mode = 2
-text = "Pause"
 
-[node name="Slower" type="Button" parent="Interface/StatusPanel/Margin/Content/PacingControls" unique_id=1389743538]
+[node name="Slower" type="Button" parent="Interface/StatusPanel/Scroll/Margin/Content/PacingControls" unique_id=1389743538]
 layout_mode = 2
-text = "Slower"
 
-[node name="Faster" type="Button" parent="Interface/StatusPanel/Margin/Content/PacingControls" unique_id=1882481342]
+[node name="Faster" type="Button" parent="Interface/StatusPanel/Scroll/Margin/Content/PacingControls" unique_id=1882481342]
 layout_mode = 2
-text = "Faster"
 
-[node name="Presets" type="HBoxContainer" parent="Interface/StatusPanel/Margin/Content/PacingControls" unique_id=1975971093]
+[node name="Presets" type="HBoxContainer" parent="Interface/StatusPanel/Scroll/Margin/Content/PacingControls" unique_id=1975971093]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="PacingConfiguration" type="Label" parent="Interface/StatusPanel/Margin/Content" unique_id=1131062164]
+[node name="PacingConfiguration" type="Label" parent="Interface/StatusPanel/Scroll/Margin/Content" unique_id=1131062164]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.79, 0.37, 1)
 theme_override_font_sizes/font_size = 14
 
-[node name="PacingExplanation" type="Label" parent="Interface/StatusPanel/Margin/Content"]
+[node name="PacingExplanation" type="Label" parent="Interface/StatusPanel/Scroll/Margin/Content"]
 visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(0.78, 0.9, 1, 1)
 theme_override_font_sizes/font_size = 14
 
-[node name="Status" type="Label" parent="Interface/StatusPanel/Margin/Content" unique_id=1438274183]
+[node name="Status" type="Label" parent="Interface/StatusPanel/Scroll/Margin/Content" unique_id=1438274183]
 layout_mode = 2
 autowrap_mode = 3
 theme_override_colors/font_color = Color(0.7, 0.82, 0.9, 1)
 theme_override_font_sizes/font_size = 14
-text = "Loading simulation status…"
 
-[node name="Inspector" type="Label" parent="Interface/StatusPanel/Margin/Content"]
+[node name="AutosaveStatus" type="Label" parent="Interface/StatusPanel/Scroll/Margin/Content"]
+visible = false
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="Inspector" type="Label" parent="Interface/StatusPanel/Scroll/Margin/Content"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.84, 0.76, 0.52, 1)
 theme_override_font_sizes/font_size = 13
 autowrap_mode = 3
-text = "INSPECTOR | Loading…"
 
-[node name="Activity" type="Label" parent="Interface/StatusPanel/Margin/Content"]
+[node name="Activity" type="Label" parent="Interface/StatusPanel/Scroll/Margin/Content"]
 layout_mode = 2
+focus_mode = 2
 theme_override_colors/font_color = Color(0.64, 0.8, 0.9, 1)
 theme_override_font_sizes/font_size = 13
 autowrap_mode = 3
-text = "ACTIVITY | Loading…"
+
+[node name="ActivityRecords" type="ItemList" parent="Interface/StatusPanel/Scroll/Margin/Content"]
+visible = false
+custom_minimum_size = Vector2(0, 114)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 2
 
 [node name="CargoPanel" type="PanelContainer" parent="Interface"]
 anchors_preset = 7
@@ -150,3 +169,5 @@ offset_right = -16.0
 offset_bottom = -16.0
 grow_horizontal = 0
 grow_vertical = 2
+
+[node name="Home" parent="." instance=ExtResource("3_home")]

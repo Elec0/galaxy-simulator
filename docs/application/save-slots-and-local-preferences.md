@@ -48,11 +48,18 @@ weaken validation, publish a partial session, or delete a manual save. A failed
 autosave leaves the previously committed file intact under the `TASK-022`
 atomic publication contract.
 
+Home's **Autosave Settings** controls enablement, the real-time interval, and
+the number of automatic slots retained. A deadline can become due during a
+pause. The write waits for the first completed healthy boundary after play
+resumes. A failed attempt reports the failure and can retry after the next
+configured interval.
+
 When a player attempts to save from a stale slot view, the application stops
 the write before automatic replacement and explains that the slot changed. The
 player must choose one of these actions:
 
-- reload the changed slot;
+- reload the save list to refresh the changed slot's information while keeping
+  the current session and the entered save name;
 - save the current session as a new manual slot; or
 - explicitly overwrite the changed slot.
 

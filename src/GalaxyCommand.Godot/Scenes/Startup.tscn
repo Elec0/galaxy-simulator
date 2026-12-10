@@ -1,0 +1,37 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Startup.cs" id="1_startup"]
+
+[node name="Startup" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_startup")
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Failure" type="VBoxContainer" parent="Center"]
+visible = false
+custom_minimum_size = Vector2(400, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/Failure"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+autowrap_mode = 3
+
+[node name="Message" type="Label" parent="Center/Failure"]
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="RetryStartup" type="Button" parent="Center/Failure"]
+layout_mode = 2
+
+[node name="QuitStartup" type="Button" parent="Center/Failure"]
+layout_mode = 2

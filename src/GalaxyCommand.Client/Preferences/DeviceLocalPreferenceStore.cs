@@ -51,11 +51,17 @@ internal sealed record PacingPreferenceSnapshot
 /// </summary>
 internal sealed record DeviceLocalPreferenceSnapshot(
 	PacingPreferenceSnapshot Pacing,
+	AutosavePreferences Autosave,
+	AccessibilityPreferences Accessibility,
+	string? Locale,
 	IReadOnlyDictionary<string, JsonElement> OtherCategories)
 {
 	internal static DeviceLocalPreferenceSnapshot CreateDefaults() =>
 		new(
 			PacingPreferenceSnapshot.CreateDefaults(),
+			AutosavePreferences.Defaults,
+			AccessibilityPreferences.Defaults,
+			null,
 			new ReadOnlyDictionary<string, JsonElement>(new Dictionary<string, JsonElement>()));
 }
 
@@ -84,9 +90,21 @@ internal sealed class DeviceLocalPreferenceStore
 {
 	private const string Format = "galaxy-command-device-preferences";
 	private const int CurrentSchemaVersion = 1;
+	private const string AutosaveCategory = "autosave";
+	private const string AccessibilityCategory = "accessibility";
+	private const string LocalizationCategory = "localization";
 	private static readonly JsonSerializerOptions JsonOptions = new()
 	{
 		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+	};
+	private static readonly JsonSerializerOptions AccessibilityJsonOptions = new(JsonOptions)
+	{
+		Converters =
+		{
+			new JsonStringEnumConverter<AccessibilityPreset>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+			new JsonStringEnumConverter<AccessibilityContrast>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+			new JsonStringEnumConverter<AccessibilityColorVision>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+		},
 	};
 
 	private readonly string _path;
@@ -143,6 +161,37 @@ internal sealed class DeviceLocalPreferenceStore
 		Write(pacing, existing.OtherCategories);
 	}
 
+	/// <summary>Applies the autosave settings while preserving unrelated local preferences.</summary>
+	internal void SaveAutosave(AutosavePreferences autosave)
+	{
+		ArgumentNullException.ThrowIfNull(autosave);
+		var payload = new AutosavePreferenceDocument(autosave.Enabled, autosave.IntervalMinutes, autosave.RetentionCount);
+		SaveCategory(AutosaveCategory, JsonSerializer.SerializeToElement(payload, JsonOptions));
+	}
+
+	/// <summary>Restores the default autosave cadence, retention and enabled setting.</summary>
+	internal void ResetAutosave() => ResetCategory(AutosaveCategory);
+
+	/// <summary>Persists confirmed visual choices and onboarding without replacing unrelated local preferences.</summary>
+	internal void SaveAccessibility(AccessibilityPreferences accessibility)
+	{
+		ArgumentNullException.ThrowIfNull(accessibility);
+		var payload = new AccessibilityPreferenceDocument(accessibility.Preset, accessibility.Contrast,
+			accessibility.ColorVision, accessibility.TextScalePercent, accessibility.UiScalePercent,
+			accessibility.BrightnessPercent, accessibility.OnboardingCompleted);
+		SaveCategory(AccessibilityCategory, JsonSerializer.SerializeToElement(payload, AccessibilityJsonOptions));
+	}
+
+	/// <summary>Resets visual choices and first-launch onboarding while preserving other preference categories.</summary>
+	internal void ResetAccessibility() => ResetCategory(AccessibilityCategory);
+
+	/// <summary>Stores an explicit locale or returns language selection to Automatic without touching other preferences.</summary>
+	internal void SaveLocale(string? locale)
+	{
+		if (locale is null) ResetCategory(LocalizationCategory);
+		else SaveCategory(LocalizationCategory, JsonSerializer.SerializeToElement(new LocalizationPreferenceDocument(locale), JsonOptions));
+	}
+
 	/// <summary>
 	/// Replaces one opaque category owned by a presentation subsystem while
 	/// preserving pacing and every other category. The payload stays local and
@@ -157,6 +206,10 @@ internal sealed class DeviceLocalPreferenceStore
 				"A device-local preference category requires a JSON value.",
 				nameof(payload));
 		}
+
+		if (category == AutosaveCategory) _ = ReadAutosave(payload);
+		if (category == AccessibilityCategory) _ = ReadAccessibility(payload);
+		if (category == LocalizationCategory) _ = ReadLocale(payload);
 
 		DeviceLocalPreferenceSnapshot existing = ReadExistingStoreForReplacement();
 		var otherCategories = new Dictionary<string, JsonElement>(
@@ -263,12 +316,47 @@ internal sealed class DeviceLocalPreferenceStore
 				pacing.EventPacingOverrides.ToDictionary(
 					entry => new ApplicationPacingEventCategoryId(entry.Category),
 					entry => ToAction(entry))),
+			document.OtherCategories?.TryGetValue(AutosaveCategory, out JsonElement autosave) == true
+				? ReadAutosave(autosave)
+				: AutosavePreferences.Defaults,
+			document.OtherCategories?.TryGetValue(AccessibilityCategory, out JsonElement accessibility) == true
+				? ReadAccessibility(accessibility)
+				: AccessibilityPreferences.Defaults,
+			document.OtherCategories?.TryGetValue(LocalizationCategory, out JsonElement localization) == true
+				? ReadLocale(localization)
+				: null,
 			new ReadOnlyDictionary<string, JsonElement>(
 				(document.OtherCategories ?? [])
 					.ToDictionary(
 						entry => entry.Key,
 						entry => entry.Value.Clone(),
 						StringComparer.Ordinal)));
+	}
+
+	/// <summary>Validates the autosave category before a preference document can be loaded or replaced.</summary>
+	private static AutosavePreferences ReadAutosave(JsonElement payload)
+	{
+		AutosavePreferenceDocument document = payload.Deserialize<AutosavePreferenceDocument>(JsonOptions)
+			?? throw new InvalidDataException("The device-local autosave category is empty.");
+		return new AutosavePreferences(document.Enabled, document.IntervalMinutes, document.RetentionCount);
+	}
+
+	/// <summary>Validates the supported local accessibility document before it affects presentation.</summary>
+	private static AccessibilityPreferences ReadAccessibility(JsonElement payload)
+	{
+		AccessibilityPreferenceDocument document = payload.Deserialize<AccessibilityPreferenceDocument>(AccessibilityJsonOptions)
+			?? throw new InvalidDataException("The device-local accessibility category is empty.");
+		return new AccessibilityPreferences(document.Preset, document.Contrast, document.ColorVision,
+			document.TextScalePercent, document.UiScalePercent, document.BrightnessPercent, document.OnboardingCompleted);
+	}
+
+	/// <summary>Validates the locale value shape without requiring the caller to have that locale installed.</summary>
+	private static string ReadLocale(JsonElement payload)
+	{
+		string? locale = payload.Deserialize<LocalizationPreferenceDocument>(JsonOptions)?.Locale;
+		if (string.IsNullOrWhiteSpace(locale))
+			throw new InvalidDataException("The device-local locale preference must name an explicit locale.");
+		return locale;
 	}
 
 	/// <summary>
@@ -367,8 +455,26 @@ internal sealed class DeviceLocalPreferenceStore
 		bool PauseWhenResponseRequiredDialogueOpens,
 		IReadOnlyList<EventPacingOverrideDocument> EventPacingOverrides);
 
+	[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+	private sealed record AutosavePreferenceDocument(
+		[property: JsonRequired] bool Enabled,
+		[property: JsonRequired] int IntervalMinutes,
+		[property: JsonRequired] int RetentionCount);
+
+	[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+	private sealed record AccessibilityPreferenceDocument(
+		[property: JsonRequired] AccessibilityPreset Preset,
+		[property: JsonRequired] AccessibilityContrast Contrast,
+		[property: JsonRequired] AccessibilityColorVision ColorVision,
+		[property: JsonRequired] int TextScalePercent,
+		[property: JsonRequired] int UiScalePercent,
+		[property: JsonRequired] int BrightnessPercent,
+		[property: JsonRequired] bool OnboardingCompleted);
+
 	private sealed record EventPacingOverrideDocument(
 		string Category,
 		string Kind,
 		double? Multiplier);
+
+	private sealed record LocalizationPreferenceDocument([property: JsonRequired] string Locale);
 }

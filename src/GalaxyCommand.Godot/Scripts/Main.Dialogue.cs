@@ -112,17 +112,27 @@ public partial class Main
         LayoutDialoguePanel();
     }
 
-    /// <summary>Releases local dialogue pause ownership before this application scene is replaced.</summary>
+    /// <summary>Releases local dialogue pause ownership and the active session when the application exits.</summary>
     public override void _ExitTree()
     {
+        DisconnectCrossSurfaceInput();
         _dialoguePresentation?.Close();
-        GetViewport().SizeChanged -= LayoutDialoguePanel;
+        if (_dialoguePanel is not null) GetViewport().SizeChanged -= LayoutDialoguePanel;
+        _session?.Dispose();
     }
 
     /// <summary>Refreshes presentation labels on locale change without touching conversation state or explicit participant selections.</summary>
     public override void _Notification(int what)
     {
-        if (what != NotificationTranslationChanged || _dialoguePanel is null) return;
+        if (what == NotificationWMCloseRequest)
+        {
+            RequestApplicationClose();
+            return;
+        }
+
+        if (what != NotificationTranslationChanged || _dialoguePanel is null || _session is null) return;
+        LocalizeSessionHeader();
+        LocalizeObservationOverlay();
         foreach ((Control control, string key) in _dialogueApplicationLabels)
         {
             string text = UiLocalization.Text(key);
@@ -150,12 +160,17 @@ public partial class Main
     private void LayoutDialoguePanel()
     {
         Rect2 header = GetNode<Control>("Interface/Header").GetGlobalRect();
-        Rect2 status = GetNode<Control>("Interface/StatusPanel").GetGlobalRect();
+        var statusPanel = GetNode<Control>("Interface/StatusPanel");
+        var cargoPanel = GetNode<Control>("Interface/CargoPanel");
         Vector2 viewport = GetViewport().GetVisibleRect().Size;
         float top = header.End.Y + 8;
-        float bottom = Math.Min(status.Position.Y - 8, viewport.Y - 12);
+        // At larger font sizes the docks begin below the measured header and keep their own scrolling.
+        cargoPanel.OffsetTop = Math.Max(158, top);
+        Rect2 cargo = cargoPanel.GetGlobalRect();
+        if (cargo.GetCenter().X >= viewport.X * 0.5f)
+            statusPanel.OffsetRight = Math.Min(832, cargo.Position.X - 12);
+        float bottom = Math.Min(statusPanel.GetGlobalRect().Position.Y - 8, viewport.Y - 12);
         float width = Math.Min(320, viewport.X * 0.25f);
-        Rect2 cargo = GetNode<Control>("Interface/CargoPanel").GetGlobalRect();
         bool cargoOnLeft = cargo.GetCenter().X < viewport.X * 0.5f;
         // Offsets are logical. Position would undo Godot's RTL anchor mirroring;
         // account for the panel's direction when choosing the opposite cargo edge.

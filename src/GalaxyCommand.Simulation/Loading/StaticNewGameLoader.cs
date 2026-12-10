@@ -63,6 +63,10 @@ public static class BuiltInNewGame
 {
     private const string CorePackageDirectoryName = "galaxy-command.core";
 
+    public static PackageId ScenarioPackageId { get; } = PackageId.Create(CorePackageDirectoryName);
+
+    public static LocalContentId ScenarioId { get; } = LocalContentId.Create("minimal");
+
     /// <summary>
     /// Loads the shipped core package beneath an explicit built-in content
     /// directory. The caller still owns runtime-only seed and retention policy.
@@ -76,8 +80,8 @@ public static class BuiltInNewGame
         ArgumentException.ThrowIfNullOrWhiteSpace(builtInContentDirectory);
         return StaticNewGameLoader.Load(
             [Path.Combine(builtInContentDirectory, CorePackageDirectoryName)],
-            PackageId.Create("galaxy-command.core"),
-            LocalContentId.Create("minimal"),
+            ScenarioPackageId,
+            ScenarioId,
             randomRootSeed,
             factRetentionCapacity,
             maximumDegreeOfParallelism);
@@ -250,7 +254,7 @@ public static partial class StaticNewGameLoader
         galaxyLayout = ComposeGalaxyLayout(
             scenario.Values,
             source,
-            systems,
+            systems.ToDictionary(pair => pair.Key, pair => pair.Value.Id, StringComparer.Ordinal),
             diagnostics);
         ConnectorTopology? connectorTopology = declaresConnectorTopology
             ? ComposeConnectorTopology(scenario.Values, source, systems, diagnostics)
@@ -305,7 +309,10 @@ public static partial class StaticNewGameLoader
                     new ReadOnlyDictionary<MaterialId, QualifiedContentKey>(
                         materials.Mappings.ToDictionary(pair => pair.Key, pair => pair.Value.Key)),
                     new ReadOnlyDictionary<string, SystemId>(
-                        systems.ToDictionary(pair => pair.Key, pair => pair.Value.Id, StringComparer.Ordinal))),
+                        systems.ToDictionary(pair => pair.Key, pair => pair.Value.Id, StringComparer.Ordinal)))
+                {
+                    ScenarioIdentity = new StaticScenarioIdentity(scenario.PackageId, scenario.Id),
+                },
             };
         }
         catch (Exception exception) when (exception is ArgumentException or OverflowException)
@@ -651,7 +658,7 @@ public static partial class StaticNewGameLoader
     private static ReadOnlyCollection<StaticGalaxyLayoutEntry> ComposeGalaxyLayout(
         ContentObjectValue scenario,
         string source,
-        Dictionary<string, StarSystem> systems,
+        IReadOnlyDictionary<string, SystemId> systems,
         List<ContentDiagnostic> diagnostics)
     {
         if (!TryArray(
@@ -678,13 +685,13 @@ public static partial class StaticNewGameLoader
                 continue;
             }
 
-            if (!systems.TryGetValue(systemId!, out StarSystem? system))
+            if (!systems.TryGetValue(systemId!, out SystemId system))
             {
                 diagnostics.Add(Diagnostic(source, $"{path}.system", "The layout references an unknown scenario system."));
                 continue;
             }
 
-            if (!entries.TryAdd(systemId!, new StaticGalaxyLayoutEntry(system.Id, x, y)))
+            if (!entries.TryAdd(systemId!, new StaticGalaxyLayoutEntry(system, x, y)))
             {
                 diagnostics.Add(Diagnostic(source, $"{path}.system", "Each scenario system must have exactly one galaxy layout entry."));
             }

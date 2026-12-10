@@ -11,8 +11,6 @@ public partial class Main
     private CargoInspectorState _cargoInspector = null!;
     private IReadOnlyDictionary<QualifiedContentKey, string> _contentNames = new Dictionary<QualifiedContentKey, string>();
     private IReadOnlyList<QualifiedContentKey> _knownCargoTypes = [];
-    private ItemList _shipList = null!;
-    private ItemList _cargoList = null!;
     private ItemList _priorityList = null!;
     private OptionButton _priorityType = null!;
     private OptionButton _collectionPlacement = null!;
@@ -27,11 +25,8 @@ public partial class Main
     private Button _priorityAdd = null!;
     private Button _priorityUp = null!;
     private Button _priorityDown = null!;
-    private readonly List<ShipId> _shipRows = [];
-    private readonly List<EntityId> _cargoRows = [];
     private readonly List<QualifiedContentKey> _priorityRows = [];
     private readonly List<QualifiedContentKey> _priorityChoices = [];
-    private bool _refreshingCargoUi;
     private bool _cargoCollectedThisRefresh;
     private string _cargoResultText = "";
 
@@ -42,7 +37,6 @@ public partial class Main
         var panel = GetNode<PanelContainer>("Interface/CargoPanel");
         panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color("0d1e2b") });
         panel.AccessibilityRegion = true;
-        panel.AccessibilityName = UiLocalization.Text("ui.cargo.heading");
         var margin = new MarginContainer();
         foreach (string side in new[] { "left", "top", "right", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 12);
         panel.AddChild(margin);
@@ -51,19 +45,9 @@ public partial class Main
         var content = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         content.AddThemeConstantOverride("separation", 8);
         scroll.AddChild(content);
+        panel.AccessibilityName = UiLocalization.Text("ui.map.region");
+        ConfigureMapInspection(content);
         AddCargoLabel(content, "ui.cargo.heading");
-        AddCargoLabel(content, "ui.map.ships");
-        _shipList = AddSemanticList(content, "ui.map.ships", 82);
-        _shipList.ItemSelected += index =>
-        {
-            if (!_refreshingCargoUi && index >= 0 && index < _shipRows.Count) _map.SelectShipFromList(_shipRows[(int)index]);
-        };
-        AddCargoLabel(content, "ui.map.cargo");
-        _cargoList = AddSemanticList(content, "ui.map.cargo", 102);
-        _cargoList.ItemSelected += index =>
-        {
-            if (!_refreshingCargoUi && index >= 0 && index < _cargoRows.Count) SelectCargo(_cargoRows[(int)index]);
-        };
         _cargoDetails = AddCargoLabel(content, "ui.cargo.select");
         _fieldDetails = AddCargoLabel(content, "ui.cargo.no_field");
         _collectionPlacement = new OptionButton { FocusMode = Control.FocusModeEnum.All, AccessibilityName = UiLocalization.Text("ui.cargo.placement") };
@@ -126,72 +110,29 @@ public partial class Main
     /// <summary>Refreshes permitted data without recreating controls, stealing focus, caching hidden cargo or canonicalizing field handles.</summary>
     private void RefreshCargoControls()
     {
-        _refreshingCargoUi = true;
-        try
-        {
-            Control? focusedControl = GetViewport().GuiGetFocusOwner();
-            EntityId? priorCargo = _cargoInspector.SelectedCargoId;
-            _cargoInspector.Refresh(_presentation.World.CargoObjects);
-            _map.SetCargoSelection(_cargoInspector.SelectedCargoId);
-            if (priorCargo is not null && _cargoInspector.SelectedCargoId is null && !_cargoCollectedThisRefresh)
-                _cargoResultText = UiLocalization.Text("ui.cargo.unavailable");
-            GameObservedShipSnapshot[] ships = _presentation.World.Ships.OrderBy(ship => SystemName(ship.Position?.SystemId), StringComparer.Create(UiLocalization.Culture, false))
-                .ThenBy(ship => ship.Id.Value).ToArray();
-            ShipId? shipFallback = RefreshSemanticList(_shipList, _shipRows, ships.Select(ship => ship.Id).ToArray(),
-                ships.Select(ship => UiLocalization.Text("ui.map.ship_row", ("system", SystemName(ship.Position?.SystemId)), ("ship", Id(ship.Id.Value)))).ToArray(), _map.FocusedShipId);
-            if (shipFallback is { } nextShip) Callable.From(() => _map.SelectShipFromList(nextShip)).CallDeferred();
-            CargoObjectView[] cargo = _cargoInspector.VisibleCargo.OrderBy(view => SystemName(view.Position.SystemId), StringComparer.Create(UiLocalization.Culture, false))
-                .ThenBy(view => CargoName(view.DefinitionKey), StringComparer.Create(UiLocalization.Culture, false)).ThenBy(view => view.EntityId.Value).ToArray();
-            EntityId? cargoFallback = RefreshSemanticList(_cargoList, _cargoRows, cargo.Select(view => view.EntityId).ToArray(),
-                cargo.Select(view => UiLocalization.Text("ui.map.cargo_row", ("system", SystemName(view.Position.SystemId)), ("type", CargoName(view.DefinitionKey)), ("quantity", view.Quantity), ("object", Id(view.EntityId.Value)))).ToArray(), _cargoInspector.SelectedCargoId);
-            if (cargoFallback is { } nextCargo) { _cargoInspector.Select(nextCargo); _map.SetCargoSelection(nextCargo); }
-            CargoObjectView? selected = _cargoInspector.SelectedCargo;
-            _cargoDetails.Text = selected is null ? UiLocalization.Text("ui.cargo.select") : DescribeCargo(selected);
-            IReadOnlyList<CargoObjectView> field = selected?.OriginalFieldId is { } handle ? _session.CaptureVisibleCargoField(handle) : [];
-            _fieldDetails.Text = selected?.OriginalFieldId is null ? UiLocalization.Text("ui.cargo.no_field") : DescribeVisibleField(field);
-            _collectObject.Disabled = _cargoInspector.CreateObjectCommand(_presentation.Selection.FocusedShip, CollectionPlacement) is null;
-            _collectField.Disabled = _cargoInspector.CreateFieldCommand(_presentation.Selection.FocusedShip, CollectionPlacement) is null;
-            _cancelOrders.Disabled = CaptureSelectedOrderCancellation() is null;
-            string cancelText = UiLocalization.Text(_map.SelectedShipIds.Count > 1 ? "ui.orders.cancel_selected" : "ui.cargo.cancel");
-            _cancelOrders.Text = cancelText;
-            _cancelOrders.AccessibilityName = cancelText;
-            RefreshPriorityDraft();
-            _collectionProgress.Text = DescribeCollectionProgress();
-            _collectionResult.Text = UiLocalization.Text("ui.cargo.order_and_result", ("state", DescribeCargoOrderResult()), ("result", _cargoResultText));
-            RestoreCargoControlFocus(focusedControl);
-        }
-        finally { _refreshingCargoUi = false; }
+        Control? focusedControl = GetViewport().GuiGetFocusOwner();
+        EntityId? priorCargo = _cargoInspector.SelectedCargoId;
+        _cargoInspector.Refresh(_presentation.World.CargoObjects);
+        _map.SetCargoSelection(_cargoInspector.SelectedCargoId);
+        if (priorCargo is not null && _cargoInspector.SelectedCargoId is null && !_cargoCollectedThisRefresh)
+            _cargoResultText = UiLocalization.Text("ui.cargo.unavailable");
+        CargoObjectView? selected = _cargoInspector.SelectedCargo;
+        _cargoDetails.Text = selected is null ? UiLocalization.Text("ui.cargo.select") : DescribeCargo(selected);
+        IReadOnlyList<CargoObjectView> field = selected?.OriginalFieldId is { } handle ? _session.CaptureVisibleCargoField(handle) : [];
+        _fieldDetails.Text = selected?.OriginalFieldId is null ? UiLocalization.Text("ui.cargo.no_field") : DescribeVisibleField(field);
+        _collectObject.Disabled = _cargoInspector.CreateObjectCommand(_presentation.Selection.FocusedShip, CollectionPlacement) is null;
+        _collectField.Disabled = _cargoInspector.CreateFieldCommand(_presentation.Selection.FocusedShip, CollectionPlacement) is null;
+        _cancelOrders.Disabled = CaptureSelectedOrderCancellation() is null;
+        string cancelText = UiLocalization.Text(_map.SelectedShipIds.Count > 1 ? "ui.orders.cancel_selected" : "ui.cargo.cancel");
+        _cancelOrders.Text = cancelText;
+        _cancelOrders.AccessibilityName = cancelText;
+        RefreshPriorityDraft();
+        _collectionProgress.Text = DescribeCollectionProgress();
+        _collectionResult.Text = UiLocalization.Text("ui.cargo.order_and_result", ("state", DescribeCargoOrderResult()), ("result", _cargoResultText));
+        RestoreCargoControlFocus(focusedControl);
     }
 
-    /// <summary>Updates a stable semantic list in place; removal keeps keyboard focus at the next available row.</summary>
-    private static T? RefreshSemanticList<T>(ItemList list, List<T> retained, T[] ids, string[] labels, T? selection) where T : struct
-    {
-        int prior = list.GetSelectedItems().FirstOrDefault(-1);
-        bool changed = !retained.SequenceEqual(ids);
-        if (changed)
-        {
-            list.Clear();
-            retained.Clear();
-            retained.AddRange(ids);
-            foreach (string label in labels) list.AddItem(label);
-        }
-        else for (int index = 0; index < labels.Length; index++) if (list.GetItemText(index) != labels[index]) list.SetItemText(index, labels[index]);
-        int selected = selection is { } id ? Array.IndexOf(ids, id) : -1;
-        if (selected >= 0) list.Select(selected);
-        else
-        {
-            list.DeselectAll();
-            if (changed && list.HasFocus() && ids.Length > 0)
-            {
-                int fallback = Math.Clamp(prior, 0, ids.Length - 1);
-                list.Select(fallback);
-                return ids[fallback];
-            }
-        }
-        return null;
-    }
-
-    /// <summary>Keeps draft type choices independent from live cargo and preserves the selected draft key across reordering.</summary>
+    /// <summary>Maintains the ordered cargo-priority draft and keeps existing selections as labels refresh.</summary>
     private void RefreshPriorityDraft()
     {
         QualifiedContentKey? selected = _priorityList.GetSelectedItems().FirstOrDefault(-1) is var index && index >= 0 && index < _priorityRows.Count ? _priorityRows[index] : null;
@@ -236,13 +177,13 @@ public partial class Main
     private void RestoreCargoControlFocus(Control? prior)
     {
         if (prior is not BaseButton { Disabled: true }) return;
-        Control[] order = [_shipList, _cargoList, _collectionPlacement, _collectObject, _collectField, _cancelOrders,
+        Control[] order = [_mapRecords, _collectionPlacement, _collectObject, _collectField, _cancelOrders,
             _priorityList, _priorityType, _priorityAdd, _priorityRemove, _priorityUp, _priorityDown];
         int index = Array.IndexOf(order, prior);
         if (index < 0) return;
         Control? next = order.Skip(index + 1).Concat(order.Take(index).Reverse())
             .FirstOrDefault(control => control is not BaseButton { Disabled: true });
-        (next ?? _shipList).GrabFocus();
+        (next ?? _mapRecords).GrabFocus();
     }
 
     /// <summary>Uses only current covered object fields and the original stable item identity.</summary>
@@ -279,7 +220,6 @@ public partial class Main
     }
 
     private string CargoName(QualifiedContentKey key) => UiLocalization.ContentName(key, _contentNames);
-    private string SystemName(SystemId? id) => _presentation.World.Systems.FirstOrDefault(system => system.Id == id)?.Name ?? UiLocalization.Text("ui.map.transit");
     private static string Id(ulong value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Creates a wrapping native label; progress is not a live region and does not announce every simulation tick.</summary>

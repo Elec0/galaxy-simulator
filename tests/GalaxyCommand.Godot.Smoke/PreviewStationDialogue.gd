@@ -113,10 +113,10 @@ func press_choice(label):
     return check(false, "Authored preview response is absent: " + label)
 
 func pacing_button():
-    return main.get_node("Interface/StatusPanel/Margin/Content/PacingControls/PauseOrResume")
+    return main.get_node("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/PauseOrResume")
 
 func status_text():
-    return main.get_node("Interface/StatusPanel/Margin/Content/Status").text
+    return main.get_node("Interface/StatusPanel/Scroll/Margin/Content/Status").text
 
 func screenshot(label):
     if output_dir.is_empty(): return true
@@ -218,15 +218,18 @@ func verify_bulletin():
 # Select the same user-visible ship through the existing native map inspection list.
 func inspect_aster_ship():
     var cargo = main.get_node("Interface/CargoPanel")
-    for list in cargo.find_children("*", "ItemList", true, false):
-        if list.accessibility_name != "Ships: select a focused ship": continue
-        for index in range(list.item_count):
-            if list.get_item_text(index) == "Aster: ship 1":
-                list.select(index)
-                list.emit_signal("item_selected", index)
+    var tree = cargo.find_child("MapRecords", true, false)
+    for system in tree.get_root().get_children():
+        if system.get_text(0) != "Aster": continue
+        for group in system.get_children():
+            if group.get_text(0) != "Ships": continue
+            for record in group.get_children():
+                if not record.get_text(0).begins_with("Ship 1,"): continue
+                record.select(0)
+                tree.emit_signal("item_selected")
                 await settle()
                 return check(main.get_node("Interface/Header/Content/View").text.contains("SYSTEM ASTER"),
-                    "The existing ship list must open Aster for station-map inspection")
+                    "The semantic map tree must open Aster for station-map inspection")
     return check(false, "The authored Aster ship must remain available through the existing map controls")
 
 # Recenter follows the selected ship. Pan through ordinary map input to expose
@@ -266,7 +269,7 @@ func verify_station_navigation():
     if not await press_choice("Set course for this station"): return false
     if not check(lines().contains("Navigation request accepted.") and pacing_button().text == "Resume",
             "The accepted move and acknowledgement node must retain one continuous dialogue pause"): return false
-    var inspector = main.get_node("Interface/StatusPanel/Margin/Content/Inspector").text
+    var inspector = main.get_node("Interface/StatusPanel/Scroll/Margin/Content/Inspector").text
     if not check(inspector.contains("Active") and inspector.contains("Entity"),
             "The ordinary owned-ship order must target the explicitly selected station entity"): return false
     await pan_for_station_screenshot()
@@ -280,6 +283,22 @@ func _run():
     TranslationServer.pseudolocalization_enabled = false
     main = load("res://Scenes/Main.tscn").instantiate()
     root.add_child(main)
+
+    await process_frame
+    var onboarding = main.get_node_or_null("AccessibilityOnboarding")
+    if onboarding != null and onboarding.visible:
+        onboarding.find_child("ContinueDefaults", true, false).emit_signal("pressed")
+        await process_frame
+    var home = main.get_node("Home/Center/Content")
+    home.get_node("Menu/NewGame").emit_signal("pressed")
+    var scenarios = home.get_node("Choices/Entries")
+    var preview = -1
+    for index in range(scenarios.item_count):
+        if scenarios.get_item_text(index) == "Development Visual Preview":
+            preview = index
+            break
+    if not check(preview >= 0, "The validated development preview must be selectable from Home"): return
+    scenarios.emit_signal("item_activated", preview)
     await settle()
     panel = main.get_node("Interface/DialoguePanel")
     if not await verify_station_options(): return

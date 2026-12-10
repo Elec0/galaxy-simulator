@@ -134,6 +134,11 @@ through the local save policy. Selecting a slot requests the existing strict
 restore, compatible-catalog resolution, and saved-reference migration paths.
 Only a successful complete restore creates the active session.
 
+An authored save carries its source package and scenario identity. The desktop
+loader resolves that scenario's layout against the saved system bindings.
+Sessions with no authored scenario identity open in system view. Before the
+first release, saves must match the current development format.
+
 `TASK-050` owns slot discovery, external-change conflict handling, backup
 visibility, autosave policy, and local preference storage. `TASK-037` owns
 content compatibility and saved-reference migration. The shell neither treats
@@ -179,6 +184,11 @@ It holds no live session and offers only explicit retry of application startup
 or quit. An unreadable local-preference store is not fatal when `TASK-050` can
 run with defaults and offer a later explicit reset.
 
+The Godot entry scene owns recovery independently of Home. It checks that it
+can load the desktop shell, and incomplete Home setup returns to that recovery
+surface before gameplay is available. Retry reads the shell from disk again
+so corrected files can take effect in the same process.
+
 #### Failed-load recovery design
 
 **Accepted backup behavior.** When the primary save fails validation and a backup
@@ -220,10 +230,11 @@ the available details above. Keep identifiers and structured paths useful for
 diagnosis. Omit save payloads, authored text, full machine paths, and raw
 exception text or traces. The record stays local and outside the save.
 
-The current restore result groups missing registrations, package validation
-failures, and saved-definition mismatches under `IncompatibleContent`.
-Distinguishing them requires carrying structured loader details forward.
-Use the general content message when those details are unavailable.
+The restore result carries a structured content cause alongside the
+`IncompatibleContent` outcome. The load screen uses that cause and the
+registered package source to select the remedy. Package versions provide
+diagnostic context for the gameplay fingerprint check. Use the general
+content message when the loader cannot determine a specific cause.
 
 #### Invalid checkpoints and failed live sessions
 
@@ -248,6 +259,11 @@ Show the save's timestamp when available. Selecting the shortcut starts a
 fresh restore through the same full validation as **Load game**. If the
 primary fails validation, the normal failure screen and accepted **Try backup**
 behavior apply.
+
+The local save store records the last committed slot after manual and automatic
+saves. That record retains the slot and capture timestamp across restarts,
+including when the primary can no longer be read. If the record is unavailable,
+Home uses the newest slot with readable save metadata.
 
 Verify that a failed autosave leaves healthy play active and preserves the
 previously committed file. Inject a live commit failure and check that it

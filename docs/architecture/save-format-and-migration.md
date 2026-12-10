@@ -46,7 +46,7 @@ history.
 | What is stored? | One immutable whole-session checkpoint, never a sequence of commands or owner-specific partial saves. |
 | What is the physical format? | One ordinary UTF-8 JSON document without a byte-order mark, written with a `.json` extension. |
 | Why plain JSON? | Users can inspect and intentionally edit saves with standard text and JSON tools, and tests can define scenarios directly in the production format. |
-| What is versioned? | The checkpoint schema has one monotonically increasing version. Runtime policy and content identities retain their own versions. |
+| What is versioned? | The save schema uses one fixed development version before the first release and a monotonically increasing version after release. Runtime policy and content identities retain their own versions. |
 | How are old saves loaded? | Before first release, only the current schema is supported. When a supported released save needs upgrading, a contiguous chain of deterministic, one-way schema migrations converts inert decoded data to the current schema before any runtime owner is constructed. |
 | What happens to unknown future versions? | The load is rejected without attempting a best-effort interpretation. |
 | How is a save committed? | Encode to a sibling temporary file, flush it, atomically replace the destination, then synchronize the containing directory where the platform supports it. |
@@ -89,13 +89,18 @@ order:
 5. `displayName`, the nonblank player-visible name subject to the existing
    save JSON string and document limits.
 6. `producer`, diagnostic build identity that never decides compatibility.
-7. `compatibility`, the runtime policy manifest, content inventory, and
+7. `scenario`, the authored static scenario identity as an object with
+   `packageId` and `scenarioId`, or `null` when the session has no authored
+   scenario identity.
+8. `compatibility`, the runtime policy manifest, content inventory, and
    material and system identity bindings.
-8. `checkpoint`, the complete authoritative owner sections defined by
+9. `checkpoint`, the complete authoritative owner sections defined by
    `TASK-014`.
 
-`saveId`, `capturedAtUtc`, `displayName`, and `producer` are envelope metadata.
-They must not change continued simulation behavior. Compatibility is decided
+`saveId`, `capturedAtUtc`, `displayName`, `producer`, and `scenario` are
+envelope metadata. The scenario identity finds the authored galaxy layout
+after checkpoint restore. It is carried forward on re-save. It does not
+change continued simulation behavior. Compatibility is decided
 only by the versioned policy and content identities inside `compatibility`,
 never by a display version or CLR assembly version in `producer`.
 
@@ -160,14 +165,12 @@ minimum authoritative state needed for that valid scenario.
 
 ## Pre-release save policy
 
-Development builds support saves using the current checkpoint schema and
-compatible content. Keep incrementing the schema version when the encoded
-structure or authoritative meaning changes. Reject older development schemas
-with the unsupported-schema diagnostic and incompatible content with a content
-diagnostic. Before the first public release, there is no need to create or
-maintain historical readers, schema migrations, content-reference migrations,
-or migration fixtures for development saves. Current-schema continuation and
-rejection coverage still applies.
+Development builds keep one numeric save version and validate the current
+structure and compatible content. A format change may invalidate earlier
+development saves even when the numeric version is the same. The reader rejects
+an older number as unsupported and an outdated structure as invalid. Loading
+never rewrites or repairs the source. Update development fixtures to the current
+format and cover continuation and rejection against that format.
 
 The first public release establishes the save and catalog compatibility
 baseline. A migration becomes necessary when a later incompatible change must
@@ -177,9 +180,9 @@ tracks that work.
 ## Schema versions and migrations
 
 Checkpoint schema versions are positive integers with no compatibility meaning
-outside this format. A version changes whenever the encoded structure or the
-meaning needed to reconstruct authority changes. Merely changing derived views
-or diagnostics does not change the schema.
+outside this format. After the first public release, increment the version for
+changes to encoded structure or the meaning needed to reconstruct authority.
+Changing derived views or diagnostics does not change the schema.
 
 For a supported released save, load follows one exact path:
 
@@ -325,11 +328,12 @@ Envelope metadata is supplied explicitly by the caller. Capture time must be
 UTC, save identity uses a canonical lowercase UUID, and producer identity is
 informational. None of these values selects runtime behavior.
 
-Schema 6 adds `displayName` at the root. The writer preserves a supplied nonblank
+The development schema uses version 6. The writer preserves a supplied nonblank
 name and uses the same UTC timestamp text as `capturedAtUtc` when the name is
 omitted or blank. Autosave callers omit the name to use that default. The reader
-requires the field and rejects missing, blank, or non-string values. Schema 5
-is rejected under the pre-release save policy.
+requires `displayName` and rejects missing, blank, or non-string values.
+It also requires `scenario`. Earlier development files that lack that field
+fail strict validation and remain untouched.
 
 The schema retains a `compatibility.content` inventory of selected package IDs,
 declared package versions, and gameplay fingerprints for the transitive

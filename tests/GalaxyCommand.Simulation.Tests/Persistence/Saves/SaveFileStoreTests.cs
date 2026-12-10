@@ -54,6 +54,92 @@ public sealed class SaveFileStoreTests : IDisposable
     }
 
     [Fact]
+    public void CreateOnlyCommitCannotReplaceAnExistingPrimary()
+    {
+        var store = CreateStore();
+        Assert.True(store.Commit("campaign-1", Document("first")).IsSuccess);
+
+        SaveWriteResult second = store.Commit("campaign-1", Document("second"), createOnly: true);
+
+        Assert.Equal(SaveFormatFailureKind.SlotOccupied, second.Failure?.Kind);
+        Assert.Equal("first", store.Load("campaign-1", SaveFileSelection.Primary).Document!.Root.GetProperty("value").GetString());
+        Assert.False(store.HasBackup("campaign-1"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExclusiveAutosaveCreationPreservesOrphanBackupAndAnyInterveningPrimary(bool interveningPrimary)
+    {
+        const string slotId = "autosave-01";
+        string primaryPath = Path.Combine(_directory, slotId + ".json");
+        string backupPath = Path.Combine(_directory, slotId + ".backup.json");
+        SaveFileStore store = CreateStore();
+        Assert.True(store.Commit(slotId, Document("first")).IsSuccess);
+        Assert.True(store.Commit(slotId, Document("second")).IsSuccess);
+        File.Delete(primaryPath);
+        byte[] previous = File.ReadAllBytes(backupPath);
+        const string externalEdit = "{external edit";
+        if (interveningPrimary)
+        {
+            store = CreateStore(new FaultInjectingFileSystem(SaveFailurePoint.None,
+                afterFlush: () => File.WriteAllText(primaryPath, externalEdit)));
+        }
+
+        SaveWriteResult written = store.Commit(slotId, Document("third"), createOnly: true, preserveOrphanBackup: true);
+
+        if (interveningPrimary)
+        {
+            Assert.Equal(SaveFormatFailureKind.SlotOccupied, written.Failure?.Kind);
+            Assert.Equal(externalEdit, File.ReadAllText(primaryPath));
+        }
+        else
+        {
+            Assert.True(written.IsSuccess);
+            Assert.Equal("third", store.Load(slotId, SaveFileSelection.Primary).Document!.Root.GetProperty("value").GetString());
+        }
+        Assert.Equal(previous, File.ReadAllBytes(backupPath));
+    }
+
+    [Fact]
+    public void GuardedCommitChecksForExternalChangesAfterItsTemporaryFileIsFlushed()
+    {
+        var store = CreateStore();
+        Assert.True(store.Commit("campaign-1", Document("first")).IsSuccess);
+        string revision = store.Load("campaign-1", SaveFileSelection.Primary, includeRevision: true).RevisionToken!;
+        string primaryPath = Path.Combine(_directory, "campaign-1.json");
+        const string externalEdit = "{external edit";
+        var guarded = CreateStore(new FaultInjectingFileSystem(SaveFailurePoint.None,
+            afterFlush: () => File.WriteAllText(primaryPath, externalEdit)));
+
+        SaveWriteResult second = guarded.Commit("campaign-1", Document("second"), expectedRevision: revision);
+
+        Assert.Equal(SaveFormatFailureKind.StaleRevision, second.Failure?.Kind);
+        Assert.Equal(externalEdit, File.ReadAllText(primaryPath));
+        Assert.False(store.HasBackup("campaign-1"));
+        Assert.Single(Directory.GetFiles(_directory));
+    }
+
+    [Fact]
+    public async Task GuardedStoresCannotBothPublishAgainstTheSameRevision()
+    {
+        var store = CreateStore();
+        Assert.True(store.Commit("campaign-1", Document("first")).IsSuccess);
+        string revision = store.Load("campaign-1", SaveFileSelection.Primary, includeRevision: true).RevisionToken!;
+        using var readyToPublish = new Barrier(2);
+        var fileSystem = new FaultInjectingFileSystem(SaveFailurePoint.None,
+            afterFlush: () => Assert.True(readyToPublish.SignalAndWait(TimeSpan.FromSeconds(10))));
+
+        SaveWriteResult[] results = await Task.WhenAll(
+            Task.Run(() => CreateStore(fileSystem).Commit("campaign-1", Document("second"), expectedRevision: revision)),
+            Task.Run(() => CreateStore(fileSystem).Commit("campaign-1", Document("third"), expectedRevision: revision)));
+
+        Assert.Single(results, result => result.IsSuccess);
+        Assert.Single(results, result => result.Failure?.Kind == SaveFormatFailureKind.StaleRevision);
+        Assert.Equal("first", store.Load("campaign-1", SaveFileSelection.Backup).Document!.Root.GetProperty("value").GetString());
+    }
+
+    [Fact]
     public void ThirdCommitRetainsOnlyImmediatelyPreviousBackup()
     {
         var store = CreateStore();
@@ -217,10 +303,12 @@ public sealed class SaveFileStoreTests : IDisposable
     {
         private readonly PhysicalSaveFileSystem _inner = new();
         private readonly SaveFailurePoint _failurePoint;
+        private readonly Action? _afterFlush;
 
-        internal FaultInjectingFileSystem(SaveFailurePoint failurePoint)
+        internal FaultInjectingFileSystem(SaveFailurePoint failurePoint, Action? afterFlush = null)
         {
             _failurePoint = failurePoint;
+            _afterFlush = afterFlush;
         }
 
         internal int DirectorySynchronizations { get; private set; }
@@ -234,9 +322,11 @@ public sealed class SaveFileStoreTests : IDisposable
         public ISaveTemporaryFile CreateTemporaryFile(string path) =>
             new FaultInjectingTemporaryFile(
                 _inner.CreateTemporaryFile(path),
-                _failurePoint);
+                _failurePoint, _afterFlush);
 
         public Stream OpenRead(string path) => _inner.OpenRead(path);
+
+        public IEnumerable<string> EnumerateFiles(string path) => _inner.EnumerateFiles(path);
 
         public void ReplaceFile(string source, string destination, string backup)
         {
@@ -270,13 +360,16 @@ public sealed class SaveFileStoreTests : IDisposable
     {
         private readonly ISaveTemporaryFile _inner;
         private readonly SaveFailurePoint _failurePoint;
+        private readonly Action? _afterFlush;
 
         internal FaultInjectingTemporaryFile(
             ISaveTemporaryFile inner,
-            SaveFailurePoint failurePoint)
+            SaveFailurePoint failurePoint,
+            Action? afterFlush)
         {
             _inner = inner;
             _failurePoint = failurePoint;
+            _afterFlush = afterFlush;
         }
 
         public int Write(ReadOnlySpan<byte> bytes)
@@ -297,6 +390,7 @@ public sealed class SaveFileStoreTests : IDisposable
             }
 
             _inner.FlushToDisk();
+            _afterFlush?.Invoke();
         }
 
         public void Dispose() => _inner.Dispose();

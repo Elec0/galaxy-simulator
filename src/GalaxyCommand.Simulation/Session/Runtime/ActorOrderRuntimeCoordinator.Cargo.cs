@@ -1,3 +1,5 @@
+using GalaxyCommand.Content;
+
 namespace GalaxyCommand.Simulation;
 
 internal sealed partial class ActorOrderRuntimeCoordinator
@@ -5,6 +7,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     private CargoDispositionOwner? _cargo;
     private readonly PhysicalDefinitionCatalog _cargoDefinitions;
     private readonly HashSet<SystemId> _cargoSystemIds;
+
+    internal IReadOnlyList<QualifiedContentKey> CaptureCargoPriorityTypes() =>
+        Array.AsReadOnly(_cargoDefinitions.Definitions.Select(definition => definition.Key).ToArray());
 
     /// <summary>Attaches fresh cargo authority only for an explicitly selected policy and declared physical definitions.</summary>
     internal void InitializeCargoAuthority(DeterministicRandomOwner random)

@@ -1,7 +1,16 @@
+using GalaxyCommand.Content;
+
 namespace GalaxyCommand.Simulation;
 
 public sealed partial class GameSession
 {
+    /// <summary>Captures the compatible physical definition keys available for cargo priorities.</summary>
+    public IReadOnlyList<QualifiedContentKey> CaptureCargoPriorityTypes()
+    {
+        EnsureHealthy();
+        return _runtime.CaptureCargoPriorityTypes();
+    }
+
     /// <summary>Returns covered objects carrying the selected original field handle, without expanding private aliases.</summary>
     public IReadOnlyList<CargoObjectView> CaptureVisibleCargoField(DebrisFieldId originalFieldId)
     {

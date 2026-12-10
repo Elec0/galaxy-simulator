@@ -1,0 +1,98 @@
+[gd_scene format=3]
+
+[node name="Home" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Content" type="VBoxContainer" parent="Center"]
+custom_minimum_size = Vector2(400, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+horizontal_alignment = 1
+
+[node name="Menu" type="VBoxContainer" parent="Center/Content"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="SessionStopped" type="Label" parent="Center/Content/Menu"]
+visible = false
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="Continue" type="Button" parent="Center/Content/Menu"]
+visible = false
+layout_mode = 2
+
+[node name="ContinueTimestamp" type="Label" parent="Center/Content/Menu"]
+visible = false
+layout_mode = 2
+horizontal_alignment = 1
+
+[node name="NewGame" type="Button" parent="Center/Content/Menu"]
+layout_mode = 2
+
+[node name="LoadGame" type="Button" parent="Center/Content/Menu"]
+layout_mode = 2
+
+[node name="AutosaveSettings" type="Button" parent="Center/Content/Menu"]
+layout_mode = 2
+
+[node name="AccessibilitySettings" type="Button" parent="Center/Content/Menu"]
+layout_mode = 2
+
+[node name="Settings" type="Button" parent="Center/Content/Menu"]
+layout_mode = 2
+
+[node name="Choices" type="VBoxContainer" parent="Center/Content"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Entries" type="ItemList" parent="Center/Content/Choices"]
+custom_minimum_size = Vector2(0, 160)
+layout_mode = 2
+
+[node name="Empty" type="Label" parent="Center/Content/Choices"]
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="Open" type="Button" parent="Center/Content/Choices"]
+layout_mode = 2
+disabled = true
+
+[node name="Back" type="Button" parent="Center/Content/Choices"]
+layout_mode = 2
+
+[node name="Failure" type="VBoxContainer" parent="Center/Content"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Message" type="Label" parent="Center/Content/Failure"]
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="Retry" type="Button" parent="Center/Content/Failure"]
+layout_mode = 2
+
+[node name="TryBackup" type="Button" parent="Center/Content/Failure"]
+layout_mode = 2
+
+[node name="Back" type="Button" parent="Center/Content/Failure"]
+layout_mode = 2

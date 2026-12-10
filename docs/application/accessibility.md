@@ -279,6 +279,7 @@ The project owner accepted the following behavior.
 - Provide `Default`, `High Contrast Dark`, `High Contrast Light`, and `Large
   Text` editable presets. Protanopia, deuteranopia, and tritanopia remain an
   independent selector so they compose with contrast and text choices.
+  Large Text starts at 200 percent text scale and 100 percent UI scale.
 - Any manual change after choosing a preset labels the current configuration
   `Custom`; it never rewrites the named preset.
 - Apply contrast first, color-vision remapping second, and brightness last. All
@@ -300,6 +301,8 @@ The project owner accepted the following behavior.
   reset. The full settings remain available from the main menu.
 
 ### Executable acceptance matrix
+
+Cross-platform qualification is tracked in [TASK-131](../task-list.md#task-131).
 
 - On every release, test the current generally available Windows 11 and macOS
   releases. Pin the exact versions in release evidence rather than freezing

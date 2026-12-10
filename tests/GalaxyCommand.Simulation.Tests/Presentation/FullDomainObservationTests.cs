@@ -19,6 +19,27 @@ public sealed class FullDomainObservationTests
         Guid.Parse("baed6f9d-a222-4919-bd88-c7385884038d"),
         new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), "full-observation");
 
+    [Fact]
+    public void GenericSelectionResolvesStalePersistentRecordsButNeverAHiddenShip()
+    {
+        using GameSession session = Create(null);
+        PrepareStaleTargets(session, 1);
+        EntityId stationId = OtherStation(session).View.EntityId;
+        EntityId sensorId = Assert.Single(Present(session).World.Deployables).View.EntityId;
+        EntityId hiddenShip = session.CaptureSnapshot().Ships.Single(ship => ship.PrincipalId == Other).EntityId;
+
+        GamePresentationSnapshot captured = session.CapturePresentation(new(Player, [], null, null, 1,
+            selectedEntityIds: [sensorId, hiddenShip, stationId], focusedEntityId: hiddenShip));
+
+        Assert.Equal(hiddenShip, Assert.Single(captured.EntitySelection.UnresolvedEntityIds));
+        Assert.Null(captured.EntitySelection.Focused);
+        var station = Assert.Single(captured.EntitySelection.Resolved.OfType<GamePresentationEntity.Station>());
+        var sensor = Assert.Single(captured.EntitySelection.Resolved.OfType<GamePresentationEntity.Deployable>());
+        Assert.Same(captured.World.Stations.Single(item => item.View.EntityId == stationId), station.View);
+        Assert.Same(captured.World.Deployables.Single(item => item.View.EntityId == sensorId), sensor.View);
+        Assert.All(captured.EntitySelection.Resolved, entity => Assert.Equal(SensorObservationState.Stale, entity.State));
+    }
+
     [Theory]
     [InlineData(1, 1, 1)]
     [InlineData(2, 1, 3)]

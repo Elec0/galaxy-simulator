@@ -37,6 +37,42 @@ public static class ContentPipeline
         return ValidatePackages(packageDirectories.Select(entry => new PackageSelection(entry.Value, entry.Key)), options);
     }
 
+    /// <summary>
+    /// Finds one readable scenario declaration in its already resolved package
+    /// for presentation. A missing or ambiguous identity returns null. The
+    /// result does not admit the scenario to new-game composition.
+    /// </summary>
+    public static StaticScenarioSource? FindScenarioForPresentation(
+        ResolvedContentSet content, PackageId packageId, LocalContentId scenarioId, ContentJsonLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(packageId);
+        ArgumentNullException.ThrowIfNull(scenarioId);
+        ArgumentNullException.ThrowIfNull(limits);
+        if (!content.Packages.TryGetValue(packageId, out ResolvedContentPackage? package))
+            return null;
+
+        // A declaration stores a path, so match scenario identity only after decoding.
+        string directory = Path.GetDirectoryName(package.ManifestPath)!;
+        StaticScenarioSource? match = null;
+        foreach (ContentDocumentDeclaration declaration in package.Manifest.Documents)
+        {
+            if (declaration.Kind != ContentDocumentKind.Scenario
+                || !TryResolveDocumentPath(directory, declaration.Path, out string path))
+                continue;
+
+            ContentReadResult<StaticScenarioSource> read = ReadFile(path,
+                bytes => ContentJsonAdapter.ReadScenario(bytes, packageId, limits, path));
+            if (read.Value is not { } scenario || scenario.Id != scenarioId)
+                continue;
+            if (match is not null)
+                return null;
+            match = scenario;
+        }
+
+        return match;
+    }
+
     /// <summary>Compiles one immutable catalog from independently read package inputs.</summary>
     private static ContentValidationResult ValidatePackages(
         IEnumerable<PackageSelection> packageDirectories,
@@ -77,8 +113,8 @@ public static class ContentPipeline
         {
             foreach (LoadedPackage package in collision)
             {
-                graphFailures.Add(Diagnostic(ContentDiagnosticKind.IdentityCollision, package.Source, "$.packageId",
-                    $"More than one selected manifest declares package '{collision.Key}'."));
+                graphFailures.Add(package.Locate(Diagnostic(ContentDiagnosticKind.IdentityCollision, package.Source, "$.packageId",
+                    $"More than one selected manifest declares package '{collision.Key}'.")));
             }
         }
 
@@ -91,7 +127,8 @@ public static class ContentPipeline
             {
                 if (!uniquePackages.ContainsKey(dependency))
                 {
-                    graphFailures.Add(Diagnostic(ContentDiagnosticKind.MissingDependency, package.Source, "$.dependencies", "A declared package dependency is not selected."));
+                    graphFailures.Add(package.Locate(Diagnostic(ContentDiagnosticKind.MissingDependency, package.Source, "$.dependencies",
+                        "A declared package dependency is not selected.") with { MissingDependency = dependency }));
                 }
             }
         }
@@ -104,8 +141,8 @@ public static class ContentPipeline
         {
             foreach (var definition in collision)
             {
-                failures.Add(Diagnostic(ContentDiagnosticKind.IdentityCollision, definition.Source.DocumentPath,
-                    definition.Source.ModelPath, $"More than one definition declares '{collision.Key}'."));
+                failures.Add(uniquePackages[definition.Value.Key.PackageId].Locate(Diagnostic(ContentDiagnosticKind.IdentityCollision,
+                    definition.Source.DocumentPath, definition.Source.ModelPath, $"More than one definition declares '{collision.Key}'.")));
             }
         }
 
@@ -129,8 +166,8 @@ public static class ContentPipeline
             QualifiedContentKey key = definition.Value.Key;
             if (!options.ContentKinds.IsSupported(key.ContentKind))
             {
-                failures.Add(Diagnostic(ContentDiagnosticKind.UnsupportedContentKind, definition.Source.DocumentPath,
-                    definition.Source.ModelPath + ".kind", "The definition kind is not registered by trusted code."));
+                failures.Add(uniquePackages[key.PackageId].Locate(Diagnostic(ContentDiagnosticKind.UnsupportedContentKind,
+                    definition.Source.DocumentPath, definition.Source.ModelPath + ".kind", "The definition kind is not registered by trusted code.")));
             }
 
             ValidateReferences(definition.Value.References, keys, uniquePackages[key.PackageId],
@@ -180,7 +217,10 @@ public static class ContentPipeline
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            return PackageLoadResult.Failed(Diagnostic(ContentDiagnosticKind.StorageAccess, directory, "$", "The package directory path is invalid."));
+            return PackageLoadResult.Failed(Diagnostic(ContentDiagnosticKind.StorageAccess, directory, "$", "The package directory path is invalid.") with
+            {
+                Package = selection.ExpectedId is { } registered ? new(registered, null, null) : null,
+            });
         }
 
         string manifestPath = Path.Combine(fullDirectory, "package.json");
@@ -189,13 +229,19 @@ public static class ContentPipeline
             bytes => ContentJsonAdapter.ReadPackage(bytes, limits, manifestPath));
         if (!manifest.IsSuccess)
         {
-            return PackageLoadResult.Failed(manifest.Diagnostics);
+            PackageId? registered = selection.ExpectedId;
+            return PackageLoadResult.Failed(registered is null ? manifest.Diagnostics :
+                manifest.Diagnostics.Select(diagnostic => diagnostic with { Package = new(registered, null, "package.json") }));
         }
 
         if (selection.ExpectedId is { } expectedId && manifest.Value!.PackageId != expectedId)
         {
             return PackageLoadResult.Failed(Diagnostic(ContentDiagnosticKind.InvalidValue, manifestPath, "$.packageId",
-                $"The directory registered for package '{expectedId}' declares package '{manifest.Value.PackageId}'."));
+                $"The directory registered for package '{expectedId}' declares package '{manifest.Value.PackageId}'.") with
+            {
+                Package = new(expectedId, null, "package.json"),
+                PackageIdentityMismatch = true,
+            });
         }
 
         List<Sourced<ContentDefinitionSource>> definitions = [];
@@ -238,9 +284,8 @@ public static class ContentPipeline
             }
         }
 
-        return PackageLoadResult.Accepted(
-            new LoadedPackage(manifestPath, manifest.Value, definitions, scenarios),
-            diagnostics);
+        var package = new LoadedPackage(manifestPath, manifest.Value, definitions, scenarios);
+        return PackageLoadResult.Accepted(package, diagnostics.Select(package.Locate));
     }
 
     /// <summary>
@@ -258,7 +303,11 @@ public static class ContentPipeline
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return ContentReadResult<T>.Rejected(Diagnostic(ContentDiagnosticKind.StorageAccess, path, "$", "The declared content file could not be read."));
+            return ContentReadResult<T>.Rejected(Diagnostic(ContentDiagnosticKind.StorageAccess, path, "$",
+                "The declared content file could not be read.") with
+            {
+                FileMissing = exception is FileNotFoundException or DirectoryNotFoundException,
+            });
         }
     }
 
@@ -275,7 +324,15 @@ public static class ContentPipeline
         }
 
         string root = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
-        string candidate = Path.GetFullPath(Path.Combine(directory, declaration));
+        string candidate;
+        try
+        {
+            candidate = Path.GetFullPath(Path.Combine(directory, declaration));
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
         if (!candidate.StartsWith(root, StringComparison.Ordinal))
         {
             return false;
@@ -300,7 +357,8 @@ public static class ContentPipeline
         {
             if (!Visit(packageId, packages, visited, visiting, order))
             {
-                failures.Add(Diagnostic(ContentDiagnosticKind.DependencyCycle, packageId.Value, "$.dependencies", "The selected package dependency graph contains a cycle."));
+                failures.Add(Diagnostic(ContentDiagnosticKind.DependencyCycle, packageId.Value, "$.dependencies",
+                    "The selected package dependency graph contains a cycle."));
                 return [];
             }
         }
@@ -352,13 +410,13 @@ public static class ContentPipeline
         {
             if (!keys.Contains(reference))
             {
-                failures.Add(Diagnostic(ContentDiagnosticKind.UnresolvedReference, source.DocumentPath,
-                    source.ModelPath + ".references", $"Content reference '{reference}' does not resolve."));
+                failures.Add(package.Locate(Diagnostic(ContentDiagnosticKind.UnresolvedReference, source.DocumentPath,
+                    source.ModelPath + ".references", $"Content reference '{reference}' does not resolve.")));
             }
             else if (reference.PackageId != package.Manifest.PackageId && !package.DirectDependencies.Contains(reference.PackageId))
             {
-                failures.Add(Diagnostic(ContentDiagnosticKind.UndeclaredDependency, source.DocumentPath,
-                    source.ModelPath + ".references", $"Content reference '{reference}' requires a direct dependency on '{reference.PackageId}'."));
+                failures.Add(package.Locate(Diagnostic(ContentDiagnosticKind.UndeclaredDependency, source.DocumentPath,
+                    source.ModelPath + ".references", $"Content reference '{reference}' requires a direct dependency on '{reference.PackageId}'.")));
             }
         }
     }
@@ -393,8 +451,8 @@ public static class ContentPipeline
             catch (ContentDocumentEncodingLimitException)
             {
                 // Canonical serialization can exceed the bound even when each original document fits.
-                failures.Add(Diagnostic(ContentDiagnosticKind.LimitExceeded, package.Source, "$.documents",
-                    $"Canonical content for package '{package.Manifest.PackageId}' exceeds the encoded document limit."));
+                failures.Add(package.Locate(Diagnostic(ContentDiagnosticKind.LimitExceeded, package.Source, "$.documents",
+                    $"Canonical content for package '{package.Manifest.PackageId}' exceeds the encoded document limit.")));
                 return null;
             }
 
@@ -454,6 +512,18 @@ public static class ContentPipeline
         IReadOnlyList<Sourced<StaticScenarioSource>> Scenarios)
     {
         internal HashSet<PackageId> DirectDependencies { get; } = Manifest.Dependencies.ToHashSet();
+
+        /// <summary>Does not report a document outside the attributed package's trusted root.</summary>
+        internal ContentDiagnostic Locate(ContentDiagnostic diagnostic)
+        {
+            string document = Path.GetRelativePath(Path.GetDirectoryName(Source)!, diagnostic.Source);
+            bool inside = !Path.IsPathRooted(document) && document != ".."
+                && !document.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+            return diagnostic with
+            {
+                Package = new(Manifest.PackageId, Manifest.Version, inside ? document : null),
+            };
+        }
     }
 
     private sealed record Sourced<T>(T Value, ContentSourceLocation Source);

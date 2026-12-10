@@ -16,7 +16,10 @@ internal enum CheckpointFailureKind
 internal sealed record CheckpointValidationFailure(
     string Path,
     string Message,
-    CheckpointFailureKind Kind = CheckpointFailureKind.InvalidCheckpoint);
+    CheckpointFailureKind Kind = CheckpointFailureKind.InvalidCheckpoint)
+{
+    internal SaveContentFailure? Content { get; init; }
+}
 
 internal sealed class CheckpointResult<T>
     where T : class

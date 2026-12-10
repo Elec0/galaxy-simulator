@@ -134,10 +134,28 @@ The accepted benchmark contract and scale envelopes are documented in
 
 The graphics client is a Godot 4.7.1 .NET project under
 `src/GalaxyCommand.Godot`. It references the rendering-independent simulation
-library and uses the clean `GameSession` runtime rather than the bounded Phase 1
-acceptance scenario. The client advances automatically, renders authoritative
-system-local ship motion, and submits move or cancel commands through the same
-session boundary used by headless tests.
+library and uses the clean `GameSession` runtime. From Home, choose **New Game**
+to start a validated scenario or **Load Game** to open a named save from
+`user://saves`. The development build also lists the Development Visual
+Preview when its package is available. Once a session is active, the client
+advances automatically, renders authoritative system-local ship motion, and
+submits move or cancel commands through the same session boundary used by
+headless tests.
+
+In an active session, **Save Game** creates a named local save or confirms a
+replacement. A blank name uses the capture timestamp. **Leave Game** pauses
+the session and offers saving, discarding, or canceling. Cancel leaves the
+session paused until you resume it.
+
+Use **Autosave Settings** on Home to enable autosaves and set their real-time
+interval and retention. **Continue from Last Save** opens the most recently
+committed manual save or autosave.
+
+The first launch offers accessibility setup. Open **Accessibility Settings**
+from Home or from the **Game Menu** during play. Visual changes preview
+immediately. Keep contrast, brightness, and scale changes within 15 seconds
+to save them. The **Controls** screen edits keyboard and controller shortcuts.
+Escape or the controller Menu button opens the Game Menu during play.
 
 Left-click a ship to select and focus it. Shift-left-click ships to add or
 remove them from the local selection. Left-clicking empty space issues no order.
@@ -147,6 +165,11 @@ cancel button cancels the current orders of a selected group, or the focused
 ship's current order for a single selection. The status panel shows the active
 controller, queue length, current destination, order state and reason, motion
 state, and bounded recent-fact feed status.
+
+Use **Map records** to navigate systems and inspect visible ships, stations,
+deployables, connectors, and cargo with the keyboard. The map and inspector
+follow the focused record. Retained observations distinguish last-seen state
+from confirmed absence.
 
 Install the .NET edition of Godot, then open
 `src/GalaxyCommand.Godot/project.godot` in the editor. From this directory, the
@@ -159,12 +182,15 @@ client can also be built and run with:
   --path src/GalaxyCommand.Godot
 ```
 
-After building, exercise the real preview's selection, movement, queued moves,
-and single/group cancellation with the native input smoke check:
+Use a scratch Godot user directory for smoke tests, since they can complete
+first-launch setup and write local preferences. In a copy of the built Godot
+project, enable `application/config/use_custom_user_dir` and give
+`application/config/custom_user_dir_name` a unique name. Run the script against
+that copy to exercise preview selection, movement, and order cancellation:
 
 ```sh
 /Applications/Godot_mono.app/Contents/MacOS/Godot \
-  --path src/GalaxyCommand.Godot \
+  --path /path/to/scratch/GalaxyCommand.Godot \
   --script "$PWD/tests/GalaxyCommand.Godot.Smoke/MapInputBindings.gd"
 ```
 

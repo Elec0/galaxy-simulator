@@ -149,7 +149,17 @@ public static partial class ContentJsonAdapter
 
         using (document)
         {
-            ContentDiagnostic? shapeFailure = ValidateJsonShape(document.RootElement, limits, source, "$", 0);
+            ContentDiagnostic? shapeFailure;
+            try
+            {
+                shapeFailure = ValidateJsonShape(document.RootElement, limits, source, "$", 0);
+            }
+            catch (InvalidOperationException)
+            {
+                // JsonDocument validates escape syntax before it decodes surrogate pairs.
+                return RejectValue<T>(ContentDiagnosticKind.InvalidJson, source, "$", "A JSON string contains invalid Unicode.");
+            }
+
             return shapeFailure is null
                 ? decode(document.RootElement)
                 : ContentReadResult<T>.Rejected(shapeFailure);

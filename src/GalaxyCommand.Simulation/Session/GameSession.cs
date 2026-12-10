@@ -15,6 +15,12 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     /// <summary>Fixed host performance binding, deliberately absent from authoritative checkpoints.</summary>
     internal InteractionBatchExecution? InteractionExecution { get; }
 
+    internal AuthoredSaveContent? AuthoredContent => _authoredSaveContent;
+
+    internal PrincipalId PlayerPrincipalId => _runtime.PlayerObserverPrincipalId;
+
+    internal CommandSource PlayerCommandSource => _playerCommandSource;
+
     /// <summary>
     /// Creates one clean authoritative session from validated setup, including
     /// the setup's required deterministic random root.

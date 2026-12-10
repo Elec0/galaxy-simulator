@@ -7,12 +7,16 @@ namespace GalaxyCommand.Simulation;
 internal sealed record GameSessionSaveMetadata(Guid SaveId, DateTimeOffset CapturedAtUtc, string Producer,
     string? DisplayName = null);
 
+internal sealed record SaveEnvelopeMetadata(Guid SaveId, string CapturedAtUtc, string DisplayName,
+    StaticScenarioIdentity? ScenarioIdentity, PackageVersion? RecordedScenarioPackageVersion);
+
 /// <summary>
 /// Connects the bounded reference-only save format to current owner checkpoints.
 /// </summary>
 internal static class GameSessionSaveCodec
 {
     private static readonly CheckpointValueCodec Values = CreateValues();
+    internal static SaveMigrationRegistry Migrations { get; } = new(SaveFormat.CurrentSchemaVersion, []);
 
     /// <summary>
     /// Encodes every current owner with explicit envelope metadata. This captures
@@ -53,6 +57,8 @@ internal static class GameSessionSaveCodec
                 writer.WriteString("capturedAtUtc", capturedAtUtc);
                 writer.WriteString("displayName", displayName);
                 writer.WriteString("producer", metadata.Producer);
+                writer.WritePropertyName("scenario");
+                Values.Encode(checkpoint.AuthoredContent?.ScenarioIdentity).WriteTo(writer);
                 writer.WriteStartObject("compatibility");
                 writer.WritePropertyName("runtimePolicies");
                 state.GetProperty("runtimePolicies").WriteTo(writer);
@@ -122,7 +128,10 @@ internal static class GameSessionSaveCodec
             try { envelope.Inventory.RequireCompatible(SaveContentInventory.Create(content.Content.Catalog, references.Roots)); }
             catch (CheckpointJsonException error)
             { return Reject<GameSessionCheckpoint>(error.Path, error.Message, CheckpointFailureKind.IncompatibleContent); }
-            return CheckpointResult<GameSessionCheckpoint>.Success(checkpoint with { AuthoredContent = content.Content });
+            return CheckpointResult<GameSessionCheckpoint>.Success(checkpoint with
+            {
+                AuthoredContent = content.Content with { ScenarioIdentity = envelope.Metadata.ScenarioIdentity },
+            });
         }
         catch (CheckpointJsonException error) { return Reject<GameSessionCheckpoint>(error.Path, error.Message); }
         catch (InvalidOperationException) { return Reject<GameSessionCheckpoint>("$", "Invalid typed save envelope."); }
@@ -151,14 +160,15 @@ internal static class GameSessionSaveCodec
             StaticNewGameLoader.SupportedKinds, maximumDegreeOfParallelism);
         CheckpointResult<ResolvedContentSet> resolved = SavedPackageCatalog.Resolve(
             envelope.Inventory.PackageIds, packageDirectories, options);
-        if (!resolved.IsSuccess) return CheckpointResult<GameSession>.Rejected(resolved.Failure!);
+        if (resolved.Failure is { } packageFailure)
+            return CheckpointResult<GameSession>.Rejected(envelope.Inventory.WithRecordedVersion(packageFailure));
         ResolvedContentSet catalog = resolved.Value!;
-        try { envelope.Inventory.RequireCatalog(catalog); }
-        catch (CheckpointJsonException error)
-        { return Reject<GameSession>(error.Path, error.Message, CheckpointFailureKind.IncompatibleContent); }
+        if (envelope.Inventory.FindCatalogFailure(catalog) is { } compatibilityFailure)
+            return CheckpointResult<GameSession>.Rejected(compatibilityFailure);
 
         CheckpointResult<ResolvedSavedDefinitions> definitions = StaticNewGameLoader.ResolveSavedDefinitions(catalog, selection);
-        if (!definitions.IsSuccess) return CheckpointResult<GameSession>.Rejected(definitions.Failure!);
+        if (definitions.Failure is { } definitionFailure)
+            return CheckpointResult<GameSession>.Rejected(envelope.Inventory.WithRecordedVersion(definitionFailure));
         ResolvedSavedDefinitions prepared = definitions.Value!;
         CheckpointResult<GameSessionCheckpoint> decoded = Decode(envelope, CreateContentContext(catalog, selection, prepared));
         return decoded.IsSuccess
@@ -186,7 +196,15 @@ internal static class GameSessionSaveCodec
             definitions.Stations, definitions.Materials, definitions.StationLossPolicy);
     }
 
-    private sealed record SaveEnvelope(JsonElement Checkpoint, JsonElement Compatibility, SaveContentInventory Inventory);
+    internal static CheckpointResult<SaveEnvelopeMetadata> ReadMetadata(InertSaveDocument document, SaveJsonLimits limits)
+    {
+        CheckpointResult<SaveEnvelope> result = ReadEnvelope(document, limits);
+        return result.IsSuccess ? CheckpointResult<SaveEnvelopeMetadata>.Success(result.Value!.Metadata)
+            : CheckpointResult<SaveEnvelopeMetadata>.Rejected(result.Failure!);
+    }
+
+    private sealed record SaveEnvelope(JsonElement Checkpoint, JsonElement Compatibility, SaveContentInventory Inventory,
+        SaveEnvelopeMetadata Metadata);
 
     /// <summary>Applies the same bounds and envelope checks before either restore path consults content.</summary>
     private static CheckpointResult<SaveEnvelope> ReadEnvelope(InertSaveDocument document, SaveJsonLimits limits)
@@ -201,22 +219,29 @@ internal static class GameSessionSaveCodec
         {
             JsonElement root = document.Root;
             CheckpointValueCodec.RequireMembers(root,
-                ["format", "schemaVersion", "saveId", "capturedAtUtc", "displayName", "producer", "compatibility", "checkpoint"], "$");
+                ["format", "schemaVersion", "saveId", "capturedAtUtc", "displayName", "producer", "scenario", "compatibility", "checkpoint"], "$");
             string? saveId = root.GetProperty("saveId").GetString();
             if (!Guid.TryParseExact(saveId, "D", out Guid id) || id.ToString("D", CultureInfo.InvariantCulture) != saveId)
                 return Reject<SaveEnvelope>("$.saveId", "A lowercase canonical save UUID is required.");
-            if (!IsUtcTimestamp(root.GetProperty("capturedAtUtc").GetString()))
+            string? capturedAtUtc = root.GetProperty("capturedAtUtc").GetString();
+            if (capturedAtUtc is null || !IsUtcTimestamp(capturedAtUtc))
                 return Reject<SaveEnvelope>("$.capturedAtUtc", "An RFC 3339 UTC capture timestamp is required.");
-            JsonElement displayName = root.GetProperty("displayName");
-            if (displayName.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(displayName.GetString()))
+            JsonElement name = root.GetProperty("displayName");
+            string? displayName = name.ValueKind == JsonValueKind.String ? name.GetString() : null;
+            if (string.IsNullOrWhiteSpace(displayName))
                 return Reject<SaveEnvelope>("$.displayName", "A nonblank save display name is required.");
             if (string.IsNullOrWhiteSpace(root.GetProperty("producer").GetString()))
                 return Reject<SaveEnvelope>("$.producer", "A producer identity is required.");
+            JsonElement scenario = root.GetProperty("scenario");
+            StaticScenarioIdentity? scenarioIdentity = scenario.ValueKind == JsonValueKind.Null ? null
+                : Values.Decode<StaticScenarioIdentity>(scenario, "$.scenario");
             JsonElement compatibility = root.GetProperty("compatibility");
             CheckpointValueCodec.RequireMembers(compatibility,
                 ["runtimePolicies", "content", "materialBindings", "systemBindings"], "$.compatibility");
-            return CheckpointResult<SaveEnvelope>.Success(new(root.GetProperty("checkpoint"), compatibility,
-                SaveContentInventory.Read(compatibility.GetProperty("content"))));
+            SaveContentInventory inventory = SaveContentInventory.Read(compatibility.GetProperty("content"));
+            PackageVersion? scenarioPackageVersion = scenarioIdentity is null ? null : inventory.VersionOf(scenarioIdentity.PackageId);
+            return CheckpointResult<SaveEnvelope>.Success(new(root.GetProperty("checkpoint"), compatibility, inventory,
+                new SaveEnvelopeMetadata(id, capturedAtUtc, displayName, scenarioIdentity, scenarioPackageVersion)));
         }
         catch (CheckpointJsonException error) { return Reject<SaveEnvelope>(error.Path, error.Message); }
         catch (InvalidOperationException) { return Reject<SaveEnvelope>("$", "Invalid typed save envelope."); }
@@ -308,6 +333,7 @@ internal static class GameSessionSaveCodec
         codec.Object<SaveContentReferences.CargoReference>(["Key", "GenerationBehaviorVersion",
             "MergeBehaviorVersion", "OrderingBehaviorVersion", "DurationBehaviorVersion"]);
         codec.Object<SaveContentReferences.StationLossReference>(["Key", "BehaviorVersion"]);
+        codec.Object<StaticScenarioIdentity>(["PackageId", "ScenarioId"]);
         return codec;
     }
 

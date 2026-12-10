@@ -30,17 +30,33 @@ func _run():
     TranslationServer.set_locale("en")
     main = load("res://Scenes/Main.tscn").instantiate()
     root.add_child(main)
+
+    await process_frame
+    var onboarding = main.get_node_or_null("AccessibilityOnboarding")
+    if onboarding != null and onboarding.visible:
+        onboarding.find_child("ContinueDefaults", true, false).emit_signal("pressed")
+        await process_frame
+    var home = main.get_node("Home/Center/Content")
+    home.get_node("Menu/NewGame").emit_signal("pressed")
+    var scenarios = home.get_node("Choices/Entries")
+    var preview = -1
+    for index in range(scenarios.item_count):
+        if scenarios.get_item_text(index) == "Development Visual Preview":
+            preview = index
+            break
+    if not check(preview >= 0, "The validated development preview must be selectable from Home"): return
+    scenarios.emit_signal("item_activated", preview)
     await process_frame
     await process_frame
-    var pause = main.get_node("Interface/StatusPanel/Margin/Content/PacingControls/PauseOrResume")
+    var pause = main.get_node("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/PauseOrResume")
     if pause.text == "Pause":
         pause.emit_signal("pressed")
         await process_frame
         await process_frame
     await click(Vector2(380, 270), MOUSE_BUTTON_LEFT)
     await click(Vector2(540, 400), MOUSE_BUTTON_LEFT)
-    var inspector = main.get_node("Interface/StatusPanel/Margin/Content/Inspector")
-    var status = main.get_node("Interface/StatusPanel/Margin/Content/Status")
+    var inspector = main.get_node("Interface/StatusPanel/Scroll/Margin/Content/Inspector")
+    var status = main.get_node("Interface/StatusPanel/Scroll/Margin/Content/Status")
     if not check(inspector.text.contains("no current order"), "Ship selection must not admit movement"): return
     await click(Vector2(700, 430), MOUSE_BUTTON_LEFT)
     if not check(inspector.text.contains("no current order"), "Left-click on empty space must not move the selected ship"): return

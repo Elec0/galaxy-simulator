@@ -85,6 +85,22 @@ func _run():
     TranslationServer.set_locale("en")
     main = load("res://Scenes/Main.tscn").instantiate()
     root.add_child(main)
+
+    await process_frame
+    var onboarding = main.get_node_or_null("AccessibilityOnboarding")
+    if onboarding != null and onboarding.visible:
+        onboarding.find_child("ContinueDefaults", true, false).emit_signal("pressed")
+        await process_frame
+    var home = main.get_node("Home/Center/Content")
+    home.get_node("Menu/NewGame").emit_signal("pressed")
+    var scenarios = home.get_node("Choices/Entries")
+    var preview = -1
+    for index in range(scenarios.item_count):
+        if scenarios.get_item_text(index) == "Development Visual Preview":
+            preview = index
+            break
+    if not check(preview >= 0, "The validated development preview must be selectable from Home"): return
+    scenarios.emit_signal("item_activated", preview)
     await settle()
     panel = main.get_node("Interface/DialoguePanel")
     if not await choose_definition("Dialogue smoke response"): return
@@ -98,7 +114,7 @@ func _run():
     control("Start").emit_signal("pressed")
     await settle()
     if not check(lines().contains("Captain Vale") and lines().contains("Pilot [b]Vale"), "Localized speaker and literal rich-text argument must render"): return
-    var pacing = main.get_node("Interface/StatusPanel/Margin/Content/PacingControls/PauseOrResume")
+    var pacing = main.get_node("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/PauseOrResume")
     if not check(pacing.text == "Resume", "Foreground response-required dialogue must automatically pause"): return
     await screenshot("dialogue-english")
 
@@ -130,7 +146,7 @@ func _run():
     if not await press_choice(): return
     if not check(lines().contains("Course request accepted.") and pacing.text == "Resume", "The next node must retain dialogue pause ownership"): return
     var speed_five
-    for button in main.get_node("Interface/StatusPanel/Margin/Content/PacingControls/Presets").get_children():
+    for button in main.get_node("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Presets").get_children():
         if button is Button and button.text == "5x": speed_five = button
     if not check(speed_five != null, "The shared 5x pacing control must remain available"): return
     speed_five.emit_signal("pressed")

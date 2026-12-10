@@ -14,17 +14,33 @@ internal sealed record SaveContentInventory
 
     internal IReadOnlyList<PackageId> PackageIds => _packages.Select(package => package.Id).ToArray();
 
+    internal PackageVersion? VersionOf(PackageId packageId) => _packages.FirstOrDefault(package => package.Id == packageId)?.Version;
+
+    /// <summary>Adds the version recorded in the save without treating it as a compatibility gate.</summary>
+    internal CheckpointValidationFailure WithRecordedVersion(CheckpointValidationFailure failure) =>
+        failure.Content is { PackageId: { } packageId } detail
+            ? failure with { Content = detail with { RequiredVersion = VersionOf(packageId) } }
+            : failure;
+
     /// <summary>Checks recorded fingerprints before any domain definition or runtime owner is constructed.</summary>
-    internal void RequireCatalog(ResolvedContentSet catalog)
+    internal CheckpointValidationFailure? FindCatalogFailure(ResolvedContentSet catalog)
     {
         foreach (Definition definition in _definitions)
         {
             if (!catalog.GameplayFingerprints.TryGetValue(definition.Key, out string? fingerprint))
-                throw new CheckpointJsonException(DefinitionsPath, $"Saved definition '{definition.Key}' is missing.");
+                return RejectDefinition(definition.Key, catalog, "definition-missing", $"Saved definition '{definition.Key}' is missing.");
             if (fingerprint != definition.Fingerprint)
-                throw new CheckpointJsonException(DefinitionsPath, $"Saved definition '{definition.Key}' has changed gameplay content.");
+                return RejectDefinition(definition.Key, catalog, "definition-fingerprint-mismatch",
+                    $"Saved definition '{definition.Key}' has changed gameplay content.");
         }
+        return null;
     }
+
+    private CheckpointValidationFailure RejectDefinition(QualifiedContentKey key, ResolvedContentSet catalog, string code, string message) =>
+        WithRecordedVersion(new(DefinitionsPath, message, CheckpointFailureKind.IncompatibleContent)
+        {
+            Content = SaveContentFailure.ForDefinition(SaveContentFailureKind.Incompatible, key, code, catalog),
+        });
 
     private SaveContentInventory(IEnumerable<Package> packages, IEnumerable<Definition> definitions)
     {

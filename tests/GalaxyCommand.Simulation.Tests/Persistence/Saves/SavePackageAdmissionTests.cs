@@ -23,6 +23,9 @@ public sealed class SavePackageAdmissionTests : IDisposable
             new StartDialogueCommand(definition, [new("station", new DialogueParticipant.Station(station.Id))]));
         Assert.Equal(CommandResultStatus.Accepted, start.Result.Status);
         InertSaveDocument document = Encode(original);
+        Assert.Equal(JsonValueKind.Object, document.Root.GetProperty("scenario").ValueKind);
+        Assert.Equal(Preview.Value, document.Root.GetProperty("scenario").GetProperty("packageId").GetString());
+        Assert.Equal("visual-preview", document.Root.GetProperty("scenario").GetProperty("scenarioId").GetString());
 
         RemoveScenario(package, "visual-preview.json");
         EditDefinition(package, "preview-courier", ship => ship["fallback"] = "Renamed Courier");
@@ -44,6 +47,7 @@ public sealed class SavePackageAdmissionTests : IDisposable
         GameSessionCheckpoint checkpoint = Assert.IsType<GameSessionCheckpoint>(restored.CaptureCheckpoint().Value);
         Assert.Equal([Preview], checkpoint.AuthoredContent!.Catalog.PackageOrder);
         Assert.Equal("Renamed Courier", Assert.Single(checkpoint.RuntimePolicies.ShipDefinitions!)!.Name);
+        Assert.True(JsonElement.DeepEquals(document.Root.GetProperty("scenario"), Encode(restored).Root.GetProperty("scenario")));
     }
 
     [Fact]

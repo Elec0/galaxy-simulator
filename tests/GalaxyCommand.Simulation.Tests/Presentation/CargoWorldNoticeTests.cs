@@ -9,6 +9,25 @@ public sealed class CargoWorldNoticeTests
     private static readonly CommandSource NpcSource = new(CommandSourceKind.Autonomous, new("npc-source"));
 
     [Fact]
+    public void GenericSelectionLosesCargoFocusWhenCoverageEnds()
+    {
+        using GameSession session = Create();
+        Dispose(session);
+        EntityId cargoId = Present(session).World.CargoObjects[0].EntityId;
+        var request = new GamePresentationRequest(GameSessionTestFixture.Principal, [], null, null, 1, [cargoId], cargoId);
+
+        GamePresentationSnapshot covered = session.CapturePresentation(request);
+        var focused = Assert.IsType<GamePresentationEntity.Cargo>(covered.EntitySelection.Focused);
+        Assert.Same(covered.World.CargoObjects.Single(cargo => cargo.EntityId == cargoId), focused.View);
+
+        MovePlayer(session, 100);
+        GamePresentationSnapshot hidden = session.CapturePresentation(request);
+        Assert.Equal(cargoId, Assert.Single(hidden.EntitySelection.UnresolvedEntityIds));
+        Assert.Empty(hidden.EntitySelection.Resolved);
+        Assert.Null(hidden.EntitySelection.Focused);
+    }
+
+    [Fact]
     public void CoveredPublicationProducesOneApprovedAppearancePerVisibleObject()
     {
         using GameSession session = Create();

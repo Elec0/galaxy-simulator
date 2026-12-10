@@ -83,7 +83,8 @@ The application exposes two user choices:
 
 `TASK-050` stores that choice as a local preference outside authoritative save
 slots. A development or test override may temporarily supersede it without
-rewriting the preference. Locale identifiers use Godot's canonical
+rewriting the preference. Pass `-- --locale=<locale>` to the Godot client to
+exercise this precedence. Locale identifiers use Godot's canonical
 `language_Script_COUNTRY_VARIANT` form at the application boundary.
 
 Lookup starts with the most specific requested locale and progressively removes

@@ -7,6 +7,8 @@ namespace GalaxyCommand.Simulation;
 /// </summary>
 public sealed record GamePresentationRequest
 {
+    private static readonly ReadOnlyCollection<EntityId> EmptyEntities = Array.AsReadOnly(Array.Empty<EntityId>());
+
     /// <summary>
     /// Creates one validated observer-scoped presentation request.
     /// </summary>
@@ -16,6 +18,19 @@ public sealed record GamePresentationRequest
         ShipId? focusedShipId,
         GameFactSequence? factCursor,
         int maximumFactCount)
+        : this(observerPrincipalId, selectedShipIds, focusedShipId, factCursor, maximumFactCount, [])
+    {
+    }
+
+    /// <summary>Validates both the ship command-context set and the independent entity inspection set.</summary>
+    public GamePresentationRequest(
+        PrincipalId observerPrincipalId,
+        IEnumerable<ShipId> selectedShipIds,
+        ShipId? focusedShipId,
+        GameFactSequence? factCursor,
+        int maximumFactCount,
+        IEnumerable<EntityId> selectedEntityIds,
+        EntityId? focusedEntityId = null)
     {
         ArgumentOutOfRangeException.ThrowIfZero(observerPrincipalId.Value);
         ArgumentNullException.ThrowIfNull(selectedShipIds);
@@ -54,6 +69,8 @@ public sealed record GamePresentationRequest
         ObserverPrincipalId = observerPrincipalId;
         SelectedShipIds = new ReadOnlyCollection<ShipId>(ordered);
         FocusedShipId = focusedShipId;
+        SelectedEntityIds = CanonicalizeEntities(selectedEntityIds, focusedEntityId);
+        FocusedEntityId = focusedEntityId;
         FactCursor = factCursor;
         MaximumFactCount = maximumFactCount;
     }
@@ -64,9 +81,33 @@ public sealed record GamePresentationRequest
 
     public ShipId? FocusedShipId { get; }
 
+    public IReadOnlyList<EntityId> SelectedEntityIds { get; }
+
+    public EntityId? FocusedEntityId { get; }
+
     public GameFactSequence? FactCursor { get; }
 
     public int MaximumFactCount { get; }
+
+    /// <summary>Copies the selected set in identity order and requires its focus to be a selected member.</summary>
+    private static ReadOnlyCollection<EntityId> CanonicalizeEntities(IEnumerable<EntityId> selectedEntityIds, EntityId? focusedEntityId)
+    {
+        ArgumentNullException.ThrowIfNull(selectedEntityIds);
+        if (focusedEntityId is null && selectedEntityIds.TryGetNonEnumeratedCount(out int count) && count == 0)
+            return EmptyEntities;
+
+        HashSet<EntityId> selected = [];
+        foreach (EntityId id in selectedEntityIds)
+        {
+            if (id.Value == 0) throw new ArgumentOutOfRangeException(nameof(selectedEntityIds), "Selected entity IDs must be nonzero.");
+            if (!selected.Add(id)) throw new ArgumentException($"Duplicate selected entity {id}.", nameof(selectedEntityIds));
+        }
+
+        if (focusedEntityId is { } focused && !selected.Contains(focused))
+            throw new ArgumentException("The focused entity must be selected.", nameof(focusedEntityId));
+
+        return GameSnapshotCollection.Copy(selected.OrderBy(id => id.Value));
+    }
 }
 
 /// <summary>
@@ -199,6 +240,7 @@ public sealed record GamePresentationSnapshot
         GamePresentationWorldSnapshot world,
         RelationshipPresentationSnapshot relationships,
         GamePresentationSelection selection,
+        GamePresentationEntitySelection entitySelection,
         GamePresentationFactReadResult facts,
         IReadOnlyList<GamePresentationFactEnvelope> selectedShipFacts,
         GameFactSequence? nextFactCursor)
@@ -206,11 +248,13 @@ public sealed record GamePresentationSnapshot
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(relationships);
         ArgumentNullException.ThrowIfNull(selection);
+        ArgumentNullException.ThrowIfNull(entitySelection);
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(selectedShipFacts);
         World = world;
         Relationships = relationships;
         Selection = selection;
+        EntitySelection = entitySelection;
         Facts = facts;
         SelectedShipFacts = selectedShipFacts;
         NextFactCursor = nextFactCursor;
@@ -221,6 +265,8 @@ public sealed record GamePresentationSnapshot
     public RelationshipPresentationSnapshot Relationships { get; }
 
     public GamePresentationSelection Selection { get; }
+
+    public GamePresentationEntitySelection EntitySelection { get; }
 
     public GamePresentationFactReadResult Facts { get; }
 
@@ -292,10 +338,11 @@ internal static class GamePresentationSnapshotFactory
             ? facts.Facts[^1].Sequence
             : request.FactCursor;
 
+        var observedWorld = new GamePresentationWorldSnapshot(world, ships, deployables ?? Array.Empty<ObservedSensorDeployableSnapshot>(),
+            cargoObjects ?? Array.Empty<CargoObjectView>(), cargoCollectionProgress ?? Array.Empty<CargoCollectionProgressView>())
+        { Stations = GameSnapshotCollection.Copy(stations ?? []) };
         return new GamePresentationSnapshot(
-            new GamePresentationWorldSnapshot(world, ships, deployables ?? Array.Empty<ObservedSensorDeployableSnapshot>(),
-                cargoObjects ?? Array.Empty<CargoObjectView>(), cargoCollectionProgress ?? Array.Empty<CargoCollectionProgressView>())
-            { Stations = GameSnapshotCollection.Copy(stations ?? []) },
+            observedWorld,
             CreateRelationshipPresentation(
                 world.Relationships,
                 request.ObserverPrincipalId),
@@ -304,6 +351,7 @@ internal static class GamePresentationSnapshotFactory
                 GameSnapshotCollection.Copy(resolvedShips),
                 GameSnapshotCollection.Copy(unresolvedShipIds),
                 focusedShip),
+            GamePresentationEntitySelection.Resolve(observedWorld, request),
             scopedFacts,
             selectedShipFacts,
             nextFactCursor);

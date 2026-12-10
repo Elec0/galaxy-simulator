@@ -19,10 +19,10 @@ source of detailed scope and acceptance criteria.
 
 | Area | Completed foundation | Remaining ownership |
 | --- | --- | --- |
-| Project scope, content, and accessibility | `TASK-023`, `TASK-043`, `TASK-044`, `TASK-045`, `TASK-048`, `TASK-061`, `TASK-063`, and `TASK-083` completed the content, static-scenario, validation, scope-review, localization, comprehensive accessibility, built-in new-game, and development-preview foundations. | `TASK-077` implements the full accessibility application contract; `TASK-078` through `TASK-080` own audio, and `TASK-081` and `TASK-082` retain deferred motion and photosensitivity design. |
+| Project scope, content, and accessibility | `TASK-023`, `TASK-043`, `TASK-044`, `TASK-045`, `TASK-048`, `TASK-061`, `TASK-063`, and `TASK-083` completed the content, static-scenario, validation, scope-review, localization, comprehensive accessibility, built-in new-game, and development-preview foundations. `TASK-077` delivered the localized accessible shell. | `TASK-131` owns cross-platform qualification; `TASK-078` through `TASK-080` own audio, and `TASK-081` and `TASK-082` retain deferred motion and photosensitivity design. |
 | NPCs | `TASK-015` established the ship-only NPC boundary. | `TASK-042` designs NPC decision quality and `TASK-053` autonomous work selection; neither introduces person-level state. |
 | Dialogue and randomness | `TASK-016` completed dialogue design and `TASK-065` implemented authored definitions, authoritative state, persistence, and Godot presentation. `TASK-021` and `TASK-066` completed deterministic randomness. | `TASK-125` replaces the interim dialogue chooser; `TASK-017` retains scripted initiation. |
-| Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-067` added save-envelope display names. `TASK-049` completed the application shell and minimal map design, including public static topology and presentation-only galaxy coordinates. | `TASK-077` implements the desktop save flows, shell, and map. `TASK-076` owns future nonpublic topology and connector discovery. |
+| Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-067` added save-envelope display names. `TASK-049` completed the application shell and minimal map design, including public static topology and presentation-only galaxy coordinates. `TASK-077` delivered the desktop save flows, shell, and map. | `TASK-076` owns nonpublic topology and connector discovery, and `TASK-132` owns map coverage geometry. |
 | One-shot group commands | `TASK-033` completed the authoritative explicit-selection move and current-order cancellation boundary, including the initial formation resolver and Godot selection handoff. | `TASK-086` owns any later persistent group or fleet identity and lifecycle. |
 | Inventory and economy | `TASK-041` designed generalized inventory and cargo, and `TASK-069` completed its compatible implementation. Trade uses Credits as the single unified currency. | `TASK-068` completed the [equipment and ship-slot design](systems/equipment-and-ship-slots.md); `TASK-099` owns implementation. `TASK-055` owns trade balance, pricing, and settlement design. |
 | Spatial interaction, sensors, and deployables | `TASK-019` completed moving-ship interaction design. `TASK-020` completed fog-of-war design. `TASK-074` completed the deployable, inventory, lifecycle, and sensor-handoff contract; `TASK-075` completed deployment and pickup range and action-order design. `TASK-095` completed deployable runtime, range orders, committed observation inputs and checkpoint continuity; `TASK-106` completed independent ship-definition retention. `TASK-087` completed the shared system-local coordinate-scale and motion-resolution design, while `TASK-089` and `TASK-090` completed ship thrust and maneuver-kinematics design and implementation. `TASK-071` completed shared interaction discovery, timing, deterministic evaluation, and explicit motion handoffs. `TASK-073` completed player fog of war without a general NPC knowledge model. | `TASK-068` defined installed-equipment capability contributions; `TASK-099` implements them; `TASK-046` retains frozen combat design and `TASK-103` tracks combat activation and active-domain continuation. `TASK-072` owns geometry, collision, and avoidance, `TASK-107` owns player deployment/pickup controls, `TASK-094` owns player order-failure notifications, and `TASK-088` retains late-term spatial authoring guidance. |
@@ -32,13 +32,41 @@ source of detailed scope and acceptance criteria.
 
 ## Current focus
 
-No task is currently selected.
+No task is currently in progress.
 
 ## Near-term work
 
 No task is currently queued here.
 
 ## Future parking lot
+
+<a id="task-132"></a>
+
+- [ ] **TASK-132: Define and expose player sensor coverage for the map**
+  - Define the observer-safe presentation geometry and expose it through the
+    player snapshot. Add the opt-in system-map coverage overlay once the
+    snapshot supplies that geometry.
+  - Context: [Map overlays](application/application-shell-and-map-experience.md#overlays-and-activity-surface) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md)
+
+<a id="task-131"></a>
+
+- [ ] **TASK-131: Qualify desktop accessibility on macOS and Windows**
+  - Run the accepted accessibility matrix on desktop builds after the relevant
+    shell surfaces are ready. Verify VoiceOver narration on macOS, NVDA narration
+    on Windows, and physical Xbox controller navigation and disconnect recovery
+    on both platforms. Include keyboard focus, supported scale and contrast
+    combinations, and platform display scaling.
+  - Record the desktop build, OS, assistive technology, controller, viewport,
+    and results. Identify Windows VM coverage where applicable.
+  - Context: [Executable acceptance matrix](application/accessibility.md#executable-acceptance-matrix)
+
+<a id="task-130"></a>
+
+- [ ] **TASK-130: Define controller pointing for system-map positions**
+  - Review how a controller player selects an arbitrary system-local map
+    coordinate and issues a position-based order. Keep an explicit distinction
+    between coordinate pointing, semantic map inspection, and order admission.
+  - Context: [Input and focus](application/accessibility.md#input-and-focus) · [Map navigation](application/application-shell-and-map-experience.md#map-hierarchy-and-camera-behavior)
 
 <a id="task-129"></a>
 
@@ -90,9 +118,8 @@ No task is currently queued here.
     preference document remains outside authoritative session and save state.
   - Replace fixed real-time advancement with the accepted pacing state and
     completed-timestamp control checkpoints.
-  - Retain player-facing controls that write or explicitly reset device-local
-    pacing choices with `TASK-077`, which owns the complete settings surface;
-    startup already loads and validates the shared local preferences.
+  - Completed `TASK-077` supplies the settings controls that write or reset
+    device-local pacing choices.
   - Consumes completed `TASK-065`'s response-required dialogue signal and
     informational foreground notices through the accepted pacing boundary.
   - Complete the live event-responsive integration by routing owner-provided
@@ -430,46 +457,6 @@ the project-level **Near-term work** section above.
     replication, remote authority, prediction, or rollback behavior.
   - Context: [Group and fleet commands](systems/group-and-fleet-commands.md) · [Actor control and order lifecycle](systems/actor-control-and-orders.md) · [Presentation snapshots](architecture/presentation-snapshots.md)
 
-- [ ] **TASK-077: Implement the desktop application shell and minimal map**
-  - TASK-108's Godot collection controls depend on the accepted localization
-    service and accessible semantic map-list foundation, which the development
-    preview previously lacked. TASK-108 now supplies its minimum gettext service,
-    English cargo catalog, named native lists/controls, and stable keyboard focus
-    behavior. Native cargo names, roles, and disabled states are observable in
-    the accessibility tree; full native interaction and named-screen-reader
-    qualification remain here alongside the full shell and settings.
-  - Finish migrating existing preview text, including deployable observation
-    labels, to the shared localization service. TASK-073 station labels already
-    use semantic keys and locale-aware named-value formatting.
-  - Implement the accepted `TASK-049` application contract in the Godot client:
-    validated new-game and load admission, active-session and leave flows,
-    safe failure states, public-static galaxy topology, system maps, local
-    camera state, generic selection and inspection, overlays, and activity
-    presentation.
-  - Replace the hard-coded demonstration-session lifecycle without making
-    Godot an authoritative simulation owner. Consume only immutable
-    presentation snapshots, semantic facts, validated content, and approved
-    save interfaces; retain selection, focus, camera, and feed state locally.
-  - Implement the accepted `TASK-061` standard-surface semantics, focus,
-    semantic map list, remapping safety, visual modes, settings, and evidence
-    hooks as part of the application rather than redefining their behavior.
-    Do not absorb audio from `TASK-078` through `TASK-080`, reduced-motion
-    design from `TASK-081`, or photosensitivity design from `TASK-082`.
-  - Build on the production static new-game composition completed by
-    `TASK-048`; begin after `TASK-037` provides saved-content compatibility,
-    `TASK-038` provides
-    pacing checkpoints, and `TASK-073` provides fog-of-war presentation
-    records. Consume `TASK-040` recovery outcomes and `TASK-061` accessibility
-    behavior without redefining either contract.
-  - Integrate and verify TASK-040's desktop recovery flows, including failed
-    autosave feedback, return to Home after a fatal session failure, explicit
-    backup and last-save restore actions, and localized messages and local
-    diagnostics using structured loader failure details.
-  - Use TASK-067's display names in desktop save and discovery flows. Use the
-    capture timestamp default for unnamed saves and autosaves, and preserve
-    TASK-050's stale-file detection when a primary's display name changes.
-  - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Presentation snapshots](architecture/presentation-snapshots.md) · [Gameplay content](application/gameplay-content.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Time and pacing](application/time-and-pacing.md)
-
 - [ ] **TASK-078: Define the initial supplemental audio presentation**
   - Define the non-authoritative audio categories, visible-event mapping,
     mixing and mute behavior, content ownership, lifecycle, and device-local
@@ -792,6 +779,26 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-077"></a>
+
+- [x] **TASK-077: Implement the desktop application shell and minimal map**
+  - Delivered Home, validated New Game and Load Game, manual saves and
+    overwrite conflict recovery, autosave and Continue, explicit backup
+    restore, and package-specific load diagnostics.
+  - Added Save and Leave, discard, and cancel for both leaving a session and
+    closing the application. An independent startup surface offers Retry and
+    Quit when Home cannot be prepared.
+  - Delivered the authored galaxy map, local system camera, observer-scoped
+    inspection, observation overlays, and a bounded activity feed with unread
+    and history-gap indicators.
+  - Integrated localized shell text, native semantic map navigation, menu
+    focus, keyboard and controller remapping, accessibility settings, and
+    device-local language, pacing, autosave, and reset controls.
+  - Remaining follow-ups are [TASK-130](#task-130) for controller map pointing,
+    [TASK-131](#task-131) for cross-platform accessibility qualification, and
+    [TASK-132](#task-132) for player sensor coverage geometry.
+  - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Presentation snapshots](architecture/presentation-snapshots.md) · [Accessibility](application/accessibility.md)
+
 <a id="task-067"></a>
 
 - [x] **TASK-067: Add player-visible save names to the strict save envelope**
@@ -916,9 +923,9 @@ the project-level **Near-term work** section above.
     kinematics, closed external fields, immutable snapshots, and no ghost
     map/selection/focus contacts after coverage loss.
   - Godot displays station and deployable current/stale/confirmed-missing
-    records with their retained observation times. TASK-077 retains broader
-    shell/accessibility/overlay controls, TASK-107 deploy/pickup controls,
-    and TASK-037 saved-reference compatibility. TASK-118 supplies preview
+    records with their retained observation times. TASK-077 delivered the
+    broader shell, accessibility, and observation overlays. TASK-107 owns
+    deploy/pickup controls, and TASK-037 supplies saved-reference compatibility. TASK-118 supplies preview
     station starting content. Deferred NPC knowledge, sensor sharing, stealth, occlusion,
     and moving-contact extrapolation remain outside this delivery.
   - Context: [Full-domain observation evidence](systems/fog-of-war-and-scouting.md#full-domain-delivery-evidence) · [Presentation snapshots](architecture/presentation-snapshots.md)
@@ -937,9 +944,9 @@ the project-level **Near-term work** section above.
     encoded whole-session continuation, including pending collection and expiry.
     Regression coverage includes removal before/after JSON restoration, stale
     wakes, unknown-commitment rejection, and worker/batch/partition equivalence.
-  - TASK-073 completed observation integration; TASK-077 retains broader
-    application accessibility, TASK-096 installed-equipment disposition, TASK-110 voluntary
-    ejection controls. TASK-118 supplies preview station starting content.
+  - TASK-073 completed observation integration and TASK-077 delivered
+    application accessibility. TASK-096 owns installed-equipment disposition
+    and TASK-110 owns voluntary ejection controls. TASK-118 supplies preview station starting content.
   - Context: [Cargo disposition and collection](systems/cargo-disposition-and-collection.md) · [Station workloads](validation/station-runtime-performance.md)
 
 - [x] **TASK-113: Repair the task-list link to TASK-037**
@@ -1251,7 +1258,7 @@ the project-level **Near-term work** section above.
   - Accepted the Xbox Accessibility Guidelines baseline, executable platform
     matrix, contrast thresholds, automated and independent manual evidence,
     relevant-user or specialist review, and project-owner final acceptance.
-  - `TASK-077` implements the application contract. `TASK-078` through
+  - `TASK-077` implemented the application contract. `TASK-078` through
     `TASK-080` own audio, `TASK-081` retains reduced-motion design, and
     `TASK-082` retains flashing and photosensitivity design.
   - Context: [Accessibility](application/accessibility.md) · [Internationalization and localization](application/internationalization-and-localization.md) · [Application shell and map experience](application/application-shell-and-map-experience.md) · [Save slots and local preferences](application/save-slots-and-local-preferences.md)
@@ -1282,7 +1289,7 @@ the project-level **Near-term work** section above.
     coordinates; galaxy and system map hierarchy; local pan, zoom, and camera
     lifetime; generic entity selection and inspection; overlays; activity; and
     stale, confirmed-missing, and removed-entity handling.
-  - `TASK-077` implements the application contract. `TASK-076` retains future
+  - `TASK-077` implemented the application contract. `TASK-076` retains future
     nonpublic topology and connector discovery; completed `TASK-048` supplies
     static new-game composition, while `TASK-037`, `TASK-038`, `TASK-040`, and
     `TASK-073` retain their respective dependencies. Completed `TASK-061`

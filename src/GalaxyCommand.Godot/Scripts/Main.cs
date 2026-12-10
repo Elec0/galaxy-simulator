@@ -4,8 +4,6 @@ using GalaxyCommand.Simulation;
 using Godot;
 using System.Diagnostics;
 using System.Globalization;
-using CryptographicRandomNumberGenerator = System.Security.Cryptography.RandomNumberGenerator;
-using SystemEnvironment = System.Environment;
 
 namespace GalaxyCommand.GodotClient;
 
@@ -15,7 +13,6 @@ public partial class Main : Node
 	private const int MaximumRecentFacts = 32;
 	private const string PacingSpeedLadderResourcePath = "res://pacing-speeds.txt";
 	private const string DeviceLocalPreferenceDirectoryResourcePath = "user://preferences";
-	private const string DevelopmentContentDirectoryName = "DevelopmentContent";
 
 	private CommandSource _player = null!;
 	private PrincipalId _playerPrincipalId;
@@ -28,9 +25,8 @@ public partial class Main : Node
 	private Label _view = null!;
 	private Label _navigationHint = null!;
 	private Label _inspector = null!;
-	private Label _activity = null!;
 	private Button _pauseOrResume = null!;
-	private HBoxContainer _pacingPresets = null!;
+	private Container _pacingPresets = null!;
 	private readonly List<GamePresentationFactEnvelope> _recentFacts = [];
 	private ApplicationPacingController _pacing = null!;
 	private ApplicationPacingPreferenceState _pacingPreferences = null!;
@@ -40,71 +36,135 @@ public partial class Main : Node
 	private GameFactSequence? _factCursor;
 	private bool _factHistoryTruncated;
 	private GamePresentationSnapshot _presentation = null!;
-	private string _lastCommandStatus = "Select a ship";
+	private (string Key, (string Name, object Value)[] Arguments) _commandStatus = ("ui.session.select_ship", []);
+	private ApplicationEventPacingBatchResult? _lastPacingEvent;
 
-	/// <summary>Loads the validated preview session and binds local controls to its presentation and input queue.</summary>
+	/// <summary>Prepares Home and keeps simulation processing disabled until session admission succeeds.</summary>
 	public override void _Ready()
 	{
 		// UiLocalization resolves complete templates explicitly; native automatic
 		// translation must not translate literal arguments or pseudo-transform them again.
 		AutoTranslateMode = AutoTranslateModeEnum.Disabled;
+		SetProcess(false);
+		GetTree().AutoAcceptQuit = false;
+		try
+		{
+			InitializeLocalSettings();
+			ConfigureHome();
+			ConfigureCrossSurfaceInput();
+			ConfigureAccessibility();
+			ConfigureGeneralSettings();
+		}
+		catch (Exception error)
+		{
+			// Partial initialization may already have exposed Home or onboarding.
+			_home?.Hide();
+			foreach (Window window in GetChildren().OfType<Window>()) HideSurface(window);
+			GD.PrintErr($"Startup could not prepare Home: {error.GetType().Name}");
+			Startup.RecoverFromHomeSetup(GetTree());
+		}
+	}
+
+	private void InitializePacing()
+	{
 		_pacing = PacingSpeedLadderFile.Load(
 			ProjectSettings.GlobalizePath(PacingSpeedLadderResourcePath));
 		_pacingPreferences = ApplicationPacingPreferences.Load(
-			new DeviceLocalPreferenceStore(ProjectSettings.GlobalizePath(
-				DeviceLocalPreferenceDirectoryResourcePath)),
+			CreatePreferenceStore(),
 			_pacing);
 		_eventPacingInbox = new ApplicationEventPacingInbox(
 			new ApplicationEventPacingController(
 				_pacing,
 				_pacingPreferences.EventPacing.Policies));
-		(GameSession session, PrincipalId playerPrincipalId, CommandSource player, IReadOnlyList<StaticGalaxyLayoutEntry> galaxyLayout,
-			IReadOnlyDictionary<QualifiedContentKey, string> contentNames, IReadOnlyList<QualifiedContentKey> cargoTypes) = CreateSession();
+	}
+
+	private void ActivateSession(
+		GameSession session,
+		PrincipalId playerPrincipalId,
+		CommandSource player,
+		IReadOnlyList<StaticGalaxyLayoutEntry>? galaxyLayout,
+		IReadOnlyDictionary<QualifiedContentKey, string> contentNames,
+		IReadOnlyList<QualifiedContentKey> cargoTypes)
+	{
 		_session = session;
 		_playerPrincipalId = playerPrincipalId;
 		_player = player;
 		_contentNames = contentNames;
 		_knownCargoTypes = cargoTypes;
 		_map = GetNode<GalaxyMap>("GalaxyMap");
-		_map.ConfigureGalaxyLayout(galaxyLayout);
-		_status = GetNode<Label>("Interface/StatusPanel/Margin/Content/Status");
+		_map.ConfigureGalaxyLayout(galaxyLayout, _contentNames);
+		GetNode<Button>("Interface/Header/Content/ViewControls/Galaxy").Visible = galaxyLayout is not null;
+		_status = GetNode<Label>("Interface/StatusPanel/Scroll/Margin/Content/Status");
+		GetNode<ScrollContainer>("Interface/StatusPanel/Scroll").AccessibilityName = UiLocalization.Text("ui.access.session_status");
 		_pacingState = GetNode<Label>(
-			"Interface/StatusPanel/Margin/Content/PacingControls/State");
+			"Interface/StatusPanel/Scroll/Margin/Content/PacingControls/State");
 		_pacingConfiguration = GetNode<Label>(
-			"Interface/StatusPanel/Margin/Content/PacingConfiguration");
+			"Interface/StatusPanel/Scroll/Margin/Content/PacingConfiguration");
 		_pacingExplanation = GetNode<Label>(
-			"Interface/StatusPanel/Margin/Content/PacingExplanation");
+			"Interface/StatusPanel/Scroll/Margin/Content/PacingExplanation");
 		_view = GetNode<Label>("Interface/Header/Content/View");
 		_navigationHint = GetNode<Label>("Interface/Header/Content/NavigationHint");
-		_inspector = GetNode<Label>("Interface/StatusPanel/Margin/Content/Inspector");
-		_activity = GetNode<Label>("Interface/StatusPanel/Margin/Content/Activity");
+		_inspector = GetNode<Label>("Interface/StatusPanel/Scroll/Margin/Content/Inspector");
+		ConfigureActivity();
 		_pauseOrResume = GetNode<Button>(
-			"Interface/StatusPanel/Margin/Content/PacingControls/PauseOrResume");
-		_pacingPresets = GetNode<HBoxContainer>(
-			"Interface/StatusPanel/Margin/Content/PacingControls/Presets");
+			"Interface/StatusPanel/Scroll/Margin/Content/PacingControls/PauseOrResume");
+		_pacingPresets = GetNode<Container>(
+			"Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Presets");
 		ConfigurePacingControls();
+		LocalizeSessionHeader();
 		_map.SelectionChanged += OnSelectionChanged;
-		_map.ViewChanged += RefreshPresentation;
+		_map.ViewChanged += OnMapViewChanged;
 		_map.DestinationRequested += OnDestinationRequested;
 		ConfigureCargoControls();
 		ConfigureDialogueControls();
-		AdvanceTo(SimulationTime.Zero);
-		_shipList.GrabFocus();
-		GD.Print("Galaxy Command development visual preview ready.");
+		ConfigureSessionSaveControls();
+		Button menu = GetNode<Button>("Interface/Header/Content/ViewControls/GameMenu");
+		menu.Text = UiLocalization.Text("ui.input.menu");
+		menu.Pressed += () => ShowSessionMenu(menu);
+		InitializeAutosave();
+		ApplyAccessibilityVisuals(_accessibility);
+		RefreshPresentation();
+		_home.Hide();
+		_map.Show();
+		GetNode<CanvasLayer>("Interface").Show();
+		_mapRecords.GrabFocus();
+		SetProcess(true);
 	}
 
 	public override void _Process(double delta)
 	{
-		// Event responses run first so manual pacing input captured for this same
-		// completed checkpoint retains the accepted full-override behavior.
-		ApplyPendingEventPacing();
-		// The prior frame ended at a completed timestamp, so drained gameplay
-		// commands share one authoritative admission time and pacing stays local.
-		DrainBufferedInput();
-		SimulationTime target = _pacing.Advance(
-			_session.CurrentTime,
-			TimeSpan.FromSeconds(delta));
-		AdvanceTo(target);
+		if (CompleteSessionBoundary(TimeSpan.FromSeconds(delta)))
+			TryAutosaveAtCompletedBoundary();
+	}
+
+	/// <summary>Commits queued input and advances to a healthy timestamp before presentation or saving.</summary>
+	private bool CompleteSessionBoundary(TimeSpan? elapsed = null, bool pauseForLeave = false)
+	{
+		try
+		{
+			if (_session.IsHealthy)
+			{
+				// Manual pacing input at this checkpoint overrides automatic event responses.
+				ApplyPendingEventPacing();
+				DrainBufferedInput();
+				if (pauseForLeave) _pacing.Pause();
+				SimulationTime target = elapsed is { } step
+					? _pacing.Advance(_session.CurrentTime, step) : _session.CurrentTime;
+				_session.AdvanceTo(target);
+				if (_session.IsHealthy)
+				{
+					RefreshPresentation();
+					return true;
+				}
+			}
+		}
+		catch (Exception error) when (!_session.IsHealthy)
+		{
+			GD.PrintErr($"Live session failed during a completed-boundary update: {error.GetType().Name}");
+		}
+
+		RetireUnhealthySession();
+		return false;
 	}
 
 	/// <summary>
@@ -120,73 +180,22 @@ public partial class Main : Node
 			return;
 		}
 
-		_pacingExplanation.Text = ApplicationEventPacingExplanation.Describe(result);
+		_lastPacingEvent = result;
+		_pacingExplanation.Text = DescribePacingEvent(result);
 		_pacingExplanation.Visible = true;
-	}
-
-	/// <summary>
-	/// Loads the development-only validated preview scenario and returns composed
-	/// runtime identities with presentation layout, so the client never assumes
-	/// IDs or bypasses the production content pipeline.
-	/// </summary>
-	private static (
-		GameSession Session,
-		PrincipalId PlayerPrincipalId,
-		CommandSource PlayerSource,
-		IReadOnlyList<StaticGalaxyLayoutEntry> GalaxyLayout,
-		IReadOnlyDictionary<QualifiedContentKey, string> ContentNames,
-		IReadOnlyList<QualifiedContentKey> CargoTypes) CreateSession()
-	{
-		// The development package is copied for local runs but excluded from
-		// published output, while still receiving ordinary production validation.
-		string developmentPackageDirectory = Path.Combine(
-			AppContext.BaseDirectory,
-			DevelopmentContentDirectoryName,
-			"galaxy-command.preview");
-		StaticNewGameLoadResult loaded = StaticNewGameLoader.Load(
-			[developmentPackageDirectory],
-			PackageId.Create("galaxy-command.preview"),
-			LocalContentId.Create("visual-preview"),
-			// Resolve entropy in the application shell before constructing authority.
-			RandomRootSeed.FromBytes(
-				CryptographicRandomNumberGenerator.GetBytes(RandomRootSeed.ByteCount)),
-			factRetentionCapacity: 1024,
-			maximumDegreeOfParallelism: Math.Max(1, SystemEnvironment.ProcessorCount));
-		if (!loaded.IsSuccess)
-		{
-			string failures = string.Join(
-				SystemEnvironment.NewLine,
-				loaded.Diagnostics.Select(diagnostic =>
-					$"{diagnostic.Kind} {diagnostic.Source} {diagnostic.Path}: {diagnostic.Message}"));
-			throw new InvalidOperationException(
-				$"Development preview content was rejected.{SystemEnvironment.NewLine}{failures}");
-		}
-
-		GameSessionSetup setup = loaded.Setup!;
-		PrincipalId playerPrincipalId = setup.Relationships.PlayerPrincipalId;
-		CommandSourceId playerSourceId = setup.PlayerCommandSource.Id;
-		var session = new GameSession(
-			loaded.Setup!,
-			new HierarchicalNavigationPlanner(
-				setup.ConnectorTopology,
-				new ChebyshevLocalTravelTimeEstimator(millisecondsPerMapUnit: 10)));
-		return (
-			session,
-			playerPrincipalId,
-			new CommandSource(CommandSourceKind.Player, playerSourceId),
-			loaded.GalaxyLayout!,
-			loaded.Content!.Catalog.Definitions.ToDictionary(pair => pair.Key, pair => pair.Value.InvariantFallback),
-			setup.Ships.SelectMany(ship => ship.Cargo).Select(definition => definition.Key)
-				.Concat(setup.SensorDeployableDefinitions.Select(definition => definition.Key))
-				.Concat(setup.Economy?.MaterialCompatibility?.Mappings.Values.Select(definition => definition.Key) ?? [])
-				.Distinct().OrderBy(key => key.ToString(), StringComparer.Ordinal).ToArray());
 	}
 
 	private void OnSelectionChanged()
 	{
-		_lastCommandStatus = _map.FocusedShipId is { } focused
-			? $"Focused ship {focused}"
-			: "Select a ship";
+		_mapNavigationFocus = null;
+		_inspectionUnavailable = false;
+		RefreshPresentation();
+	}
+
+	private void OnMapViewChanged()
+	{
+		if (_mapNavigationFocus != _map.ActiveSystemId) _mapNavigationFocus = null;
+		_inspectionUnavailable = false;
 		RefreshPresentation();
 	}
 
@@ -211,9 +220,7 @@ public partial class Main : Node
 		_input.EnqueueGameplay(
 			_player,
 			command);
-		_lastCommandStatus = command is MoveShipGroupCommand
-			? "Group move order queued"
-			: "Move order queued";
+		_commandStatus = (command is MoveShipGroupCommand ? "ui.session.group_move_queued" : "ui.session.move_queued", []);
 		RefreshPresentation();
 	}
 
@@ -226,7 +233,7 @@ public partial class Main : Node
 		GameplayCommand? command = CaptureSelectedOrderCancellation();
 		if (command is null)
 		{
-			_lastCommandStatus = "No active order to cancel";
+			_commandStatus = ("ui.session.no_order_to_cancel", []);
 			RefreshPresentation();
 			return;
 		}
@@ -234,9 +241,7 @@ public partial class Main : Node
 		_input.EnqueueGameplay(
 			_player,
 			command);
-		_lastCommandStatus = command is CancelShipGroupCommand
-			? "Group cancel order queued"
-			: "Cancel order queued";
+		_commandStatus = (command is CancelShipGroupCommand ? "ui.session.group_cancel_queued" : "ui.session.cancel_queued", []);
 		RefreshPresentation();
 	}
 
@@ -263,7 +268,12 @@ public partial class Main : Node
 					GameplayCommandRecord record = _session.SubmitCommand(
 						gameplay.Source,
 						gameplay.Command);
-					_lastCommandStatus = DescribeResult(record);
+					_commandStatus = CommandOutcomeMessage(
+						record.Result.Status, record.Envelope.Command.Kind, record.Result.RejectionCode);
+					if (gameplay.Command is MoveShipCommand or MoveShipGroupCommand
+						or CancelShipOrderCommand or CancelShipGroupCommand)
+						AnnounceMap(UiLocalization.Text(record.Result.Status == CommandResultStatus.Accepted
+							? "ui.map.order_accepted" : "ui.map.order_rejected"));
 					HandleDialogueCommandResult(record);
 					if (gameplay.Command is CollectCargoObjectCommand or CollectCargoFieldCommand or CancelShipOrderCommand or CancelShipGroupCommand)
 						_cargoResultText = record.Result.Status == CommandResultStatus.Accepted
@@ -305,20 +315,17 @@ public partial class Main : Node
 			_pacing.IsPaused
 				? new ApplicationPacingAction.Unpause()
 				: new ApplicationPacingAction.Pause());
-		GetNode<Button>("Interface/StatusPanel/Margin/Content/PacingControls/Slower")
+		GetNode<Button>("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Slower")
 			.Pressed += () => _input.EnqueuePacing(
 				new ApplicationPacingAction.DecreaseSpeed());
-		GetNode<Button>("Interface/StatusPanel/Margin/Content/PacingControls/Faster")
+		GetNode<Button>("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Faster")
 			.Pressed += () => _input.EnqueuePacing(
 				new ApplicationPacingAction.IncreaseSpeed());
 
 		foreach (double multiplier in _pacing.RunningSpeedMultipliers)
 		{
 			double capturedMultiplier = multiplier;
-			var button = new Button
-			{
-				Text = $"{FormatPacingMultiplier(capturedMultiplier)}x",
-			};
+			var button = new Button();
 			button.Pressed += () => _input.EnqueuePacing(
 				new ApplicationPacingAction.SelectSpeed(capturedMultiplier));
 			_pacingPresets.AddChild(button);
@@ -332,47 +339,52 @@ public partial class Main : Node
 	private void RefreshPacingControls()
 	{
 		ApplicationPacingViewState pacing = ApplicationPacingViewState.Create(_pacing);
-		string multiplier = FormatPacingMultiplier(pacing.SelectedSpeedMultiplier);
-		_pacingState.Text = pacing.IsPaused
-			? $"PACE PAUSED | SELECTED {multiplier}x"
-			: $"PACE {multiplier}x";
-		_pauseOrResume.Text = pacing.IsPaused ? "Resume" : "Pause";
-		_pacingConfiguration.Text = ApplicationPacingPreferences.DescribeConfigurationWarning(
-			_pacingPreferences);
+		_pacingState.Text = UiLocalization.Text(pacing.IsPaused ? "ui.pacing.paused" : "ui.pacing.running",
+			("speed", pacing.SelectedSpeedMultiplier.ToString(UiLocalization.Culture)));
+		_pauseOrResume.Text = UiLocalization.Text(pacing.IsPaused ? "ui.pacing.resume" : "ui.pacing.pause");
+		int warnings = _pacingPreferences.EventPacing.Warnings.Count;
+		_pacingConfiguration.Text = _pacingPreferences.StoreLoadFailure is not null
+			? UiLocalization.Text("ui.pacing.defaulted")
+			: warnings == 0 ? string.Empty : UiLocalization.Text("ui.pacing.cap_fallback", ("count", warnings));
 		_pacingConfiguration.Visible = !string.IsNullOrEmpty(_pacingConfiguration.Text);
 	}
 
-	/// <summary>
-	/// Formats a validated speed multiplier without making locale-dependent text
-	/// part of the pacing state or input-routing contract.
-	/// </summary>
-	private static string FormatPacingMultiplier(double multiplier)
+	/// <summary>Localizes native controls from their stable purpose and rebuilds labels for the same speed ladder.</summary>
+	private void LocalizeSessionHeader()
 	{
-		return multiplier.ToString(CultureInfo.InvariantCulture);
-	}
-
-	private void AdvanceTo(SimulationTime target)
-	{
-		_session.AdvanceTo(target);
-		RefreshPresentation();
+		GetNode<Label>("Interface/Header/Content/Title").Text = UiLocalization.Text("ui.home.title");
+		GetNode<Button>("Interface/Header/Content/ViewControls/Galaxy").Text = UiLocalization.Text("ui.map.open_galaxy");
+		GetNode<Button>("Interface/Header/Content/ViewControls/Recenter").Text = UiLocalization.Text("ui.map.recenter");
+		GetNode<Button>("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Slower").Text = UiLocalization.Text("ui.pacing.slower");
+		GetNode<Button>("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Faster").Text = UiLocalization.Text("ui.pacing.faster");
+		for (int i = 0; i < _pacingPresets.GetChildCount(); i++)
+			_pacingPresets.GetChild<Button>(i).Text = UiLocalization.Text("ui.pacing.multiplier",
+				("speed", _pacing.RunningSpeedMultipliers[i].ToString(UiLocalization.Culture)));
+		if (_lastPacingEvent is { } pacingEvent) _pacingExplanation.Text = DescribePacingEvent(pacingEvent);
+		RefreshActivity();
 	}
 
 	/// <summary>Captures one observer-scoped refresh for the map, native header, inspector, and fact feed.</summary>
 	private void RefreshPresentation()
 	{
 		RefreshPacingControls();
+		EntityId? focusedEntity = _map.FocusedInspectionId is { IsEntity: true } inspection
+			? new EntityId(inspection.Value) : null;
 		_presentation = _session.CapturePresentation(
 			new GamePresentationRequest(
 				_playerPrincipalId,
 				_map.SelectedShipIds,
 				_map.FocusedShipId,
 				_factCursor,
-				MaximumFactCountPerRefresh));
+				MaximumFactCountPerRefresh,
+				_map.SelectedInspectionIds.Where(identity => identity.IsEntity).Select(identity => new EntityId(identity.Value)),
+				focusedEntity));
 		_map.Display(_presentation);
 		_cargoCollectedThisRefresh = false;
 		ConsumeFacts(_presentation.Facts);
 		RefreshDialogueControls(_presentation.Facts);
 		RefreshCargoControls();
+		RefreshMapInspection();
 		_factCursor = _presentation.NextFactCursor;
 
 		GamePresentationWorldSnapshot snapshot = _presentation.World;
@@ -380,35 +392,39 @@ public partial class Main : Node
 		GameShipSnapshot? selected = focused?.OwnedDetail;
 		bool externalContact = focused is not null && selected is null;
 		string order = selected?.CurrentOrder is { } current
-			? $"{current.Status} / {current.Reason} / {DescribeDestination(current.Destination)}"
-			: externalContact ? "Order unavailable" : "No current order";
+			? DescribeOrder(current)
+			: UiLocalization.Text(externalContact ? "ui.session.order_unavailable" : "ui.session.no_order");
 		string motion = selected?.Motion is { } activeMotion
-			? $"moving until {FormatTime(activeMotion.ArrivesAt)}"
+			? UiLocalization.Text("ui.session.moving", ("time", FormatTime(activeMotion.ArrivesAt)))
 			: selected?.Transit is { } transit
-				? $"in transit via C{transit.ConnectionId.Value} until {FormatTime(transit.ArrivesAt)}"
-			: externalContact ? "Observed motion" : "stationary";
+				? UiLocalization.Text("ui.session.transit", ("id", Id(transit.ConnectionId.Value)), ("time", FormatTime(transit.ArrivesAt)))
+				: UiLocalization.Text(externalContact ? "ui.session.motion_observed" : "ui.session.stationary");
 		string control = selected is null
-			? externalContact ? "Control unavailable" : "No controller"
-			: $"{selected.Control.ActiveController.Kind}:{selected.Control.ActiveController.Id}";
-		string queue = selected is null
-			? externalContact ? "QUEUE unavailable" : "QUEUE 0"
-			: $"QUEUE {selected.QueuedOrders.Count}";
-		string facts = _factHistoryTruncated
-			? "FACT HISTORY INCOMPLETE"
-			: $"FACTS {_recentFacts.Count}";
-		_view.Text = $"DEVELOPMENT VISUAL PREVIEW | {_map.ViewDescription}";
+			? UiLocalization.Text(externalContact ? "ui.session.control_unavailable" : "ui.session.no_controller")
+			: UiLocalization.Text("ui.session.controller", ("kind", UiLocalization.Text(selected.Control.ActiveController.Kind switch
+			{
+				ActorControllerKind.Player => "ui.session.controller_player",
+				ActorControllerKind.Autonomous => "ui.session.controller_autonomous",
+				_ => "ui.session.controller_script",
+			})), ("id", selected.Control.ActiveController.Id.Value));
+		string queue = externalContact ? UiLocalization.Text("ui.session.queue_unavailable")
+			: UiLocalization.Text("ui.session.queue", ("count", selected?.QueuedOrders.Count ?? 0));
+		string facts = _factHistoryTruncated ? UiLocalization.Text("ui.session.fact_gap")
+			: UiLocalization.Text("ui.session.fact_count", ("count", _recentFacts.Count));
+		_view.Text = _map.ViewDescription;
 		_navigationHint.Text = _map.NavigationHint;
-		_inspector.Text = DescribeInspector(_presentation.Selection.FocusedShip);
-		_activity.Text = DescribeActivity();
 
-		_status.Text =
-			$"SIM {FormatTime(snapshot.Time)}   |   {_map.ViewDescription}   |   SHIPS {snapshot.Ships.Count}   |   DEPLOYABLE RECORDS {snapshot.Deployables.Count}   |   " +
-			$"{control}   |   {queue}   |   {_lastCommandStatus}   |   " +
-			$"{order}   |   {motion}   |   {facts}";
+		_status.Text = UiLocalization.Text("ui.session.status",
+			("time", FormatTime(snapshot.Time)), ("view", _map.ViewDescription), ("ships", snapshot.Ships.Count),
+			("deployables", snapshot.Deployables.Count), ("control", control), ("queue", queue),
+			("command", UiLocalization.Text(_commandStatus.Key, _commandStatus.Arguments)),
+			("order", order), ("motion", motion), ("facts", facts));
 	}
 
+	/// <summary>Retains the bounded, ordered observer feed and keeps cargo feedback on the same disclosed fact stream.</summary>
 	private void ConsumeFacts(GamePresentationFactReadResult facts)
 	{
+		TrackUnreadActivity(facts);
 		if (facts.CursorGap)
 		{
 			_recentFacts.Clear();
@@ -430,76 +446,123 @@ public partial class Main : Node
 		{
 			_recentFacts.RemoveRange(0, _recentFacts.Count - MaximumRecentFacts);
 		}
+		if (facts.CursorGap || facts.Facts.Count > 0) RefreshActivity();
 	}
 
 	/// <summary>
 	/// Describes only the focused ship record already permitted by the immutable
 	/// presentation capture; the preview does not inspect simulation owners.
 	/// </summary>
-	private static string DescribeInspector(GameObservedShipSnapshot? ship)
+	private static string DescribeInspector(GameObservedShipSnapshot ship, string systemName)
 	{
-		if (ship is null)
-		{
-			return "INSPECTOR | Select a ship in a system view";
-		}
-
 		string spatial = ship.Position is { } position
-			? $"at {position.SystemId} ({position.Position.X}, {position.Position.Y})"
+			? UiLocalization.Text("ui.map.inspect_ship_position", ("system", systemName),
+				("x", position.Position.X.Units), ("y", position.Position.Y.Units))
 			: ship.OwnedDetail?.Transit is { } transit
-				? $"in transit C{transit.ConnectionId.Value} until {FormatTime(transit.ArrivesAt)}"
-				: "spatial state unavailable";
+				? UiLocalization.Text("ui.map.inspect_ship_transit", ("connector", transit.ConnectionId.Value),
+					("time", FormatTime(transit.ArrivesAt)))
+				: UiLocalization.Text("ui.map.inspect_no_position");
 		string order = ship.OwnedDetail?.CurrentOrder is { } current
-			? $"{current.Status} {DescribeDestination(current.Destination)}"
-			: ship.OwnedDetail is null ? "observed contact" : "no current order";
-		return $"INSPECTOR | S{ship.Id.Value} | {spatial} | {order}";
+			? UiLocalization.Text("ui.map.inspect_order", ("status", OrderStatus(current.Status)),
+				("destination", DescribeDestination(current.Destination)))
+			: UiLocalization.Text(ship.OwnedDetail is null ? "ui.map.inspect_ship_contact" : "ui.map.inspect_ship_idle");
+		return UiLocalization.Text("ui.map.inspect_ship", ("id", ship.Id.Value), ("spatial", spatial), ("order", order));
 	}
 
-	/// <summary>
-	/// Renders the bounded locally retained semantic feed in source sequence
-	/// order without converting it into authority, save data, or a pacing rule.
-	/// </summary>
-	private string DescribeActivity()
+	/// <summary>Labels only already-disclosed facts and uses their stable sequence for unknown presentation types.</summary>
+	private string DescribeActivityFact(GamePresentationFactEnvelope envelope) => envelope.Fact switch
 	{
-		if (_factHistoryTruncated)
-		{
-			return "ACTIVITY | Earlier retained facts are unavailable";
-		}
+		PlayerCargoCollectedFact collected => UiLocalization.Text("ui.cargo.collected", ("ship", Id(collected.ShipId.Value)),
+			("type", CargoName(collected.DefinitionKey)), ("quantity", collected.Quantity)),
+		ObservedCargoAppearanceFact appeared => UiLocalization.Text("ui.cargo.appeared",
+			("type", CargoName(appeared.Cargo.DefinitionKey)), ("quantity", appeared.Cargo.Quantity)),
+		ObservedCargoDisappearanceFact => UiLocalization.Text("ui.cargo.disappeared"),
+		PlayerCommandOutcomeFact command => DescribeCommandOutcome(command),
+		_ => UiLocalization.Text(ActivityKindKey(envelope.Fact), ("sequence", Id(envelope.Sequence.Value))),
+	};
 
-		string[] recent = _recentFacts
-			.TakeLast(4)
-			.Select(fact => fact.Fact switch
-			{
-				PlayerCargoCollectedFact collected => UiLocalization.Text("ui.cargo.collected", ("ship", Id(collected.ShipId.Value)), ("type", CargoName(collected.DefinitionKey)), ("quantity", collected.Quantity)),
-				ObservedCargoAppearanceFact appeared => UiLocalization.Text("ui.cargo.appeared", ("type", CargoName(appeared.Cargo.DefinitionKey)), ("quantity", appeared.Cargo.Quantity)),
-				ObservedCargoDisappearanceFact => UiLocalization.Text("ui.cargo.disappeared"),
-				_ => $"#{fact.Sequence.Value} {fact.Fact.GetType().Name}",
-			})
-			.ToArray();
-		return recent.Length == 0
-			? "ACTIVITY | No disclosed facts yet"
-			: $"ACTIVITY | {string.Join("  •  ", recent)}";
+	/// <summary>Maps the supported observation, gameplay, and dialogue facts to display messages without inspecting their causes.</summary>
+	private static string ActivityKindKey(GameFact fact) => fact switch
+	{
+		ObservedShipChangeFact { Kind: ObservedShipChangeKind.Appeared } or EntityMaterializedFact => "ui.activity.appearance",
+		ObservedShipChangeFact { Kind: ObservedShipChangeKind.Disappeared } or EntityRemovedFact => "ui.activity.disappearance",
+		ObservedShipChangeFact { Kind: ObservedShipChangeKind.Departed } or ShipConnectorTransitStartedFact => "ui.activity.departure",
+		ObservedShipChangeFact { Kind: ObservedShipChangeKind.Arrived } or ShipConnectorTransitCompletedFact => "ui.activity.arrival",
+		ObservedShipChangeFact or ShipLocalMotionStartedFact or ShipLocalMotionEndedFact
+			or ShipWaypointArrivedFact or ShipCruiseEnteredFact or ShipCruiseDroppedOutFact => "ui.activity.motion",
+		ShipOrderTransitionFact => "ui.activity.order",
+		ObservedSensorChangeFact or SensorDeployedFact or SensorPickedUpFact or SensorRemovedFact => "ui.activity.sensor",
+		ObservedStationChangeFact or StationCreatedFact or StationRemovedFact or StationModuleChangedFact or StationModuleRemovedFact
+			or StationProjectChangedFact or StationProjectCompletedFact or StationCommitmentInvalidatedFact
+			or StationShipConstructionQueuedFact => "ui.activity.station",
+		DialogueFact => "ui.activity.dialogue",
+		StandingChangedFact or DiplomaticConditionChangedFact or RelationshipGrantIssuedFact or RelationshipGrantRevokedFact =>
+			"ui.activity.relationship",
+		_ => "ui.activity.update",
+	};
+
+	private static string DescribeCommandOutcome(PlayerCommandOutcomeFact command)
+	{
+		var message = CommandOutcomeMessage(command.Status, command.CommandKind, command.RejectionCode);
+		return UiLocalization.Text(message.Key, message.Arguments);
 	}
 
-	/// <summary>Shows the approved command outcome code without private diagnostic reasons.</summary>
-	private static string DescribeResult(GameplayCommandRecord record) =>
-		record.Result.Status == CommandResultStatus.Accepted
-			? $"{record.Envelope.Command.Kind} accepted"
-			: $"Command rejected ({record.Result.RejectionCode})";
+	/// <summary>Passes the disclosed diagnostic identifiers to presentation without retaining the command or private cause.</summary>
+	private static (string Key, (string Name, object Value)[] Arguments) CommandOutcomeMessage(
+		CommandResultStatus status, string kind, CommandRejectionCode? rejection) => status == CommandResultStatus.Accepted
+			? ("ui.session.command_accepted", [("kind", kind)])
+			: ("ui.session.command_rejected", [("code", rejection?.Value ?? string.Empty)]);
 
-	private static string DescribeDestination(NavigationDestination destination) =>
-		destination switch
-		{
-			NavigationDestination.Position position =>
-				$"({position.Value.Position.X}, {position.Value.Position.Y})",
-			NavigationDestination.System system =>
-				$"system {system.SystemId}",
-			_ => destination.GetType().Name,
-		};
+	private static string DescribeOrder(ShipOrderSnapshot order) => UiLocalization.Text("ui.session.order",
+		("status", OrderStatus(order.Status)), ("reason", UiLocalization.Text("ui.order.reason." + order.Reason.ToString().ToLowerInvariant())),
+		("destination", DescribeDestination(order.Destination)));
 
+	private static string OrderStatus(ShipOrderStatus status) => UiLocalization.Text("ui.order.status." + status.ToString().ToLowerInvariant());
+
+	/// <summary>Formats the disclosed destination without looking up an entity outside the observation snapshot.</summary>
+	private static string DescribeDestination(NavigationDestination destination) => destination switch
+	{
+		NavigationDestination.Position position => UiLocalization.Text("ui.map.destination_position",
+			("x", position.Value.Position.X.Units), ("y", position.Value.Position.Y.Units)),
+		NavigationDestination.System system => UiLocalization.Text("ui.map.destination_system", ("id", Id(system.SystemId.Value))),
+		NavigationDestination.Entity entity => UiLocalization.Text("ui.map.destination_entity", ("id", Id(entity.EntityId.Value))),
+		_ => UiLocalization.Text("ui.map.unavailable"),
+	};
+
+	/// <summary>Formats elapsed simulation time with a locale-aware decimal separator while retaining the clock format.</summary>
 	private static string FormatTime(SimulationTime time)
 	{
 		TimeSpan elapsed = TimeSpan.FromMilliseconds(time.Milliseconds);
-		return $"{elapsed.Minutes:00}:{elapsed.Seconds:00}.{elapsed.Milliseconds:000}";
+		CultureInfo culture = UiLocalization.Culture;
+		return string.Format(culture, "{0:00}:{1:00}{2}{3:000}", elapsed.Minutes, elapsed.Seconds,
+			culture.NumberFormat.NumberDecimalSeparator, elapsed.Milliseconds);
 	}
 
+	/// <summary>Formats the effective local pacing response and the disclosed notices that participated in it.</summary>
+	private static string DescribePacingEvent(ApplicationEventPacingBatchResult result)
+	{
+		string summary = UiLocalization.Text(result.PacingChanged ? "ui.pacing.event_applied" : "ui.pacing.event_unchanged",
+			("action", DescribePacingAction(result.EffectiveAction)));
+		return result.Notices.Count == 0 ? summary : UiLocalization.Text("ui.pacing.event_summary", ("summary", summary),
+			("notices", string.Join(" | ", result.Notices.Select(DescribePacingNotice))));
+	}
+
+	/// <summary>Keeps the category and subject identifiers literal while translating event participation.</summary>
+	private static string DescribePacingNotice(ApplicationEventPacingNoticeResult result)
+	{
+		string identity = $"{result.Notice.Category.Value}/{result.Notice.Subject.Value}";
+		return result.Disposition == ApplicationEventPacingNoticeDisposition.Ignored
+			? UiLocalization.Text("ui.pacing.event_ignored", ("id", identity))
+			: UiLocalization.Text(result.Disposition == ApplicationEventPacingNoticeDisposition.GraceSuppressed
+				? "ui.pacing.event_suppressed" : "ui.pacing.event_requested",
+				("id", identity), ("action", DescribePacingAction(result.Action)));
+	}
+
+	/// <summary>Presents the validated action separately from its stable policy value.</summary>
+	private static string DescribePacingAction(ApplicationEventPacingAction action) => action switch
+	{
+		ApplicationEventPacingAction.Pause => UiLocalization.Text("ui.pacing.event_pause"),
+		ApplicationEventPacingAction.Cap cap => UiLocalization.Text("ui.pacing.event_cap", ("speed", cap.Multiplier.ToString(UiLocalization.Culture))),
+		_ => UiLocalization.Text("ui.pacing.event_no_change"),
+	};
 }

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -22,6 +23,8 @@ internal enum SaveFormatFailureKind
     WrongFormat,
     UnsupportedSchemaVersion,
     MigrationFailed,
+    SlotOccupied,
+    StaleRevision,
 }
 
 internal sealed record SaveFormatFailure(
@@ -74,52 +77,58 @@ internal sealed class SaveReadResult
 {
     private SaveReadResult(
         InertSaveDocument? document,
-        SaveFormatFailure? failure)
+        SaveFormatFailure? failure,
+        string? revisionToken)
     {
         Document = document;
         Failure = failure;
+        RevisionToken = revisionToken;
     }
 
     internal InertSaveDocument? Document { get; }
 
     internal SaveFormatFailure? Failure { get; }
 
+    internal string? RevisionToken { get; }
+
     internal bool IsSuccess => Document is not null;
 
-    internal static SaveReadResult Success(InertSaveDocument document)
+    internal static SaveReadResult Success(InertSaveDocument document, string? revisionToken = null)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return new SaveReadResult(document, null);
+        return new SaveReadResult(document, null, revisionToken);
     }
 
-    internal static SaveReadResult Rejected(SaveFormatFailure failure)
+    internal static SaveReadResult Rejected(SaveFormatFailure failure, string? revisionToken = null)
     {
         ArgumentNullException.ThrowIfNull(failure);
-        return new SaveReadResult(null, failure);
+        return new SaveReadResult(null, failure, revisionToken);
     }
 }
 
 internal sealed class SaveWriteResult
 {
-    private SaveWriteResult(int bytesWritten, SaveFormatFailure? failure)
+    private SaveWriteResult(int bytesWritten, SaveFormatFailure? failure, string? revisionToken)
     {
         BytesWritten = bytesWritten;
         Failure = failure;
+        RevisionToken = revisionToken;
     }
 
     internal int BytesWritten { get; }
 
     internal SaveFormatFailure? Failure { get; }
+    internal string? RevisionToken { get; }
 
     internal bool IsSuccess => Failure is null;
 
-    internal static SaveWriteResult Success(int bytesWritten) =>
-        new(bytesWritten, null);
+    internal static SaveWriteResult Success(int bytesWritten, string? revisionToken = null) =>
+        new(bytesWritten, null, revisionToken);
 
     internal static SaveWriteResult Rejected(SaveFormatFailure failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
-        return new SaveWriteResult(0, failure);
+        return new SaveWriteResult(0, failure, null);
     }
 }
 
@@ -318,7 +327,8 @@ internal static class SaveJsonCodec
     internal static SaveReadResult Read(
         Stream source,
         SaveJsonLimits limits,
-        SaveMigrationRegistry migrations)
+        SaveMigrationRegistry migrations,
+        bool includeRevision = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(limits);
@@ -345,6 +355,8 @@ internal static class SaveJsonCodec
             return SaveReadResult.Rejected(StorageFailure());
         }
 
+        // Bind discovery to the same bytes being decoded, including external formatting edits.
+        string? revisionToken = includeRevision ? CreateRevisionToken(bytes) : null;
         try
         {
             _ = StrictUtf8.GetCharCount(bytes);
@@ -355,7 +367,7 @@ internal static class SaveJsonCodec
                 new SaveFormatFailure(
                     SaveFormatFailureKind.InvalidUtf8,
                     "$",
-                    "The save is not valid UTF-8."));
+                    "The save is not valid UTF-8."), revisionToken);
         }
 
         JsonDocument parsed;
@@ -376,7 +388,7 @@ internal static class SaveJsonCodec
                 new SaveFormatFailure(
                     SaveFormatFailureKind.InvalidJson,
                     "$",
-                    "The save is not valid strict JSON."));
+                    "The save is not valid strict JSON."), revisionToken);
         }
 
         using (parsed)
@@ -386,7 +398,7 @@ internal static class SaveJsonCodec
                 limits);
             if (structureFailure is not null)
             {
-                return SaveReadResult.Rejected(structureFailure);
+                return SaveReadResult.Rejected(structureFailure, revisionToken);
             }
 
             SaveFormatFailure? envelopeFailure = ReadEnvelope(
@@ -394,7 +406,7 @@ internal static class SaveJsonCodec
                 out int schemaVersion);
             if (envelopeFailure is not null)
             {
-                return SaveReadResult.Rejected(envelopeFailure);
+                return SaveReadResult.Rejected(envelopeFailure, revisionToken);
             }
 
             var inert = new InertSaveDocument(
@@ -404,8 +416,8 @@ internal static class SaveJsonCodec
                 inert,
                 limits);
             return migration.IsSuccess
-                ? SaveReadResult.Success(migration.Document!)
-                : SaveReadResult.Rejected(migration.Failure!);
+                ? SaveReadResult.Success(migration.Document!, revisionToken)
+                : SaveReadResult.Rejected(migration.Failure!, revisionToken);
         }
     }
 
@@ -494,6 +506,8 @@ internal static class SaveJsonCodec
     internal static bool HasEnvelopeVersion(JsonElement root, int expectedVersion) =>
         ReadEnvelope(root, out int version) is null &&
         version == expectedVersion;
+
+    internal static string CreateRevisionToken(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     /// <summary>
     /// Reads no more than the configured byte limit plus one sentinel byte so
@@ -608,12 +622,23 @@ internal static class SaveJsonCodec
                 return ContainerTooLarge(path, limits.MaximumContainerEntries);
             }
 
-            if (property.Name.Length > limits.MaximumStringLength)
+            string name;
+            try
+            {
+                name = property.Name;
+            }
+            catch (InvalidOperationException)
+            {
+                return new SaveFormatFailure(SaveFormatFailureKind.InvalidJson, path,
+                    "A JSON property name contains invalid Unicode.");
+            }
+
+            if (name.Length > limits.MaximumStringLength)
             {
                 return StringTooLong(path, limits.MaximumStringLength);
             }
 
-            if (!names.Add(property.Name))
+            if (!names.Add(name))
             {
                 return new SaveFormatFailure(
                     SaveFormatFailureKind.InvalidJson,

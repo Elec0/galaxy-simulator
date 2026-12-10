@@ -4,6 +4,507 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "ui.home.title"
+msgstr "Galaxy Command"
+
+msgid "ui.home.new_game"
+msgstr "New Game"
+
+msgid "ui.home.load_game"
+msgstr "Load Game"
+
+msgid "ui.home.continue"
+msgstr "Continue from Last Save"
+
+msgid "ui.home.continue_timestamp"
+msgstr "Saved {time}"
+
+msgid "ui.home.session_stopped"
+msgstr "Play stopped because the session could no longer continue. Unsaved progress may have been lost."
+
+msgid "ui.home.startup_failed"
+msgstr "Couldn't open Home"
+
+msgid "ui.home.startup_failed_message"
+msgstr "Try reopening Home, or quit and restart Galaxy Command."
+
+msgid "ui.home.retry_startup"
+msgstr "Retry startup"
+
+msgid "ui.home.quit"
+msgstr "Quit"
+
+msgid "ui.home.start"
+msgstr "Start New Game"
+
+msgid "ui.home.load"
+msgstr "Load Selected Save"
+
+msgid "ui.home.back"
+msgstr "Back to Home"
+
+msgid "ui.home.back_to_scenarios"
+msgstr "Back to scenarios"
+
+msgid "ui.home.back_to_saves"
+msgstr "Back to saves"
+
+msgid "ui.home.retry"
+msgstr "Retry"
+
+msgid "ui.home.retry_load"
+msgstr "Retry load"
+
+msgid "ui.home.try_backup"
+msgstr "Try backup"
+
+msgid "ui.home.no_scenarios"
+msgstr "No validated scenarios are available. Check the installed game content."
+
+msgid "ui.home.no_saves"
+msgstr "No local saves are available."
+
+msgid "ui.home.new_game_failed"
+msgstr "Couldn't start new game"
+
+msgid "ui.home.new_game_failed_message"
+msgstr "Check the installed game content and try again, or choose another scenario."
+
+msgid "ui.home.save_list_unavailable"
+msgstr "The game couldn't list local saves. Check that their storage is available, then try again."
+
+msgid "ui.home.save_details"
+msgstr "{time} ({slot})"
+
+msgid "ui.home.save_duplicate_name"
+msgstr "{save} ({slot})"
+
+msgid "ui.home.load_failed"
+msgstr "Couldn't load save"
+
+msgid "ui.home.load_backup_failed"
+msgstr "Couldn't load backup"
+
+msgid "ui.home.failed_save"
+msgstr "{save}\n{reason}"
+
+msgid "ui.home.save_unavailable"
+msgstr "This save is no longer available. Choose another save, or restore the file and try again."
+
+msgid "ui.home.save_access"
+msgstr "The game couldn't read this save file. Check that its storage is available, then try again."
+
+msgid "ui.home.save_unreadable"
+msgstr "The game couldn't read this as a Galaxy Command save. Choose another save."
+
+msgid "ui.home.save_version"
+msgstr "This version of Galaxy Command can't open this save format. Open it with a game version that supports it, or choose another save."
+
+msgid "ui.home.save_upgrade"
+msgstr "The game couldn't upgrade this save. Choose another save."
+
+msgid "ui.home.save_checkpoint"
+msgstr "The game couldn't restore the world from this save. Choose another save."
+
+msgid "ui.home.save_rules"
+msgstr "This save uses simulation rules that this version can't run. Open it with a compatible game version, or choose another save."
+
+msgid "ui.home.save_content"
+msgstr "The game couldn't load content required by this save. Check the installed game content and add-ons, then try again."
+
+msgid "ui.home.save_content_named"
+msgstr "The game couldn't load content from {package} that this save needs. Check the installed copy, then try again."
+
+msgid "ui.home.save_content_missing"
+msgstr "This save needs {package}, which isn't available. Restore that content, then try again."
+
+msgid "ui.home.save_content_missing_unnamed"
+msgstr "Content required by this save isn't available. Restore that content, then try again."
+
+msgid "ui.home.save_content_incompatible"
+msgstr "The installed copy of {package} doesn't match what this save needs. Restore compatible content, then try again."
+
+msgid "ui.home.save_content_incompatible_unnamed"
+msgstr "The installed content doesn't match what this save needs. Restore compatible content, then try again."
+
+msgid "ui.home.save_content_invalid_builtin"
+msgstr "The game couldn't read or validate {package}. Repair the game installation, then try again."
+
+msgid "ui.home.save_content_invalid_addon"
+msgstr "The game couldn't read or validate {package}. Reinstall the affected add-on, then try again."
+
+msgid "ui.home.save_content_invalid"
+msgstr "The game couldn't read or validate {package}. Check the installed copy, then try again."
+
+msgid "ui.home.save_content_invalid_unnamed"
+msgstr "The game couldn't read or validate content required by this save. Check the installed game content and add-ons, then try again."
+
+msgid "ui.home.save_unexpected"
+msgstr "Something went wrong while opening this save. Try again or choose another save."
+
+msgid "ui.save.game"
+msgstr "Save Game"
+
+msgid "ui.save.leave"
+msgstr "Leave Game"
+
+msgid "ui.save.quit"
+msgstr "Quit Galaxy Command"
+
+msgid "ui.save.leave_message"
+msgstr "Save your progress before leaving?"
+
+msgid "ui.save.save_and_leave"
+msgstr "Save and leave"
+
+msgid "ui.save.discard"
+msgstr "Leave without saving"
+
+msgid "ui.save.cancel"
+msgstr "Cancel"
+
+msgid "ui.save.name"
+msgstr "Save name"
+
+msgid "ui.save.name_default"
+msgstr "Leave blank to use the capture date and time"
+
+msgid "ui.save.slots"
+msgstr "Existing saves"
+
+msgid "ui.save.new"
+msgstr "Save as new"
+
+msgid "ui.save.overwrite"
+msgstr "Overwrite selected save"
+
+msgid "ui.save.confirm_overwrite"
+msgstr "Overwrite {save}?"
+
+msgid "ui.save.conflict"
+msgstr "Save changed"
+
+msgid "ui.save.conflict_message"
+msgstr "{save} changed since it was listed. Reload the save list, save as new, or explicitly overwrite the changed save."
+
+msgid "ui.save.reload_slots"
+msgstr "Reload save list"
+
+msgid "ui.save.saved"
+msgstr "Saved {save}."
+
+msgid "ui.save.invalid_name"
+msgstr "This save name is invalid or too long. Edit the name and try again."
+
+msgid "ui.save.write_failed"
+msgstr "The game couldn't save your progress. Check that local storage is available and try again."
+
+msgid "ui.save.leave_failed"
+msgstr "The game couldn't return to Home."
+
+msgid "ui.autosave.settings"
+msgstr "Autosave Settings"
+
+msgid "ui.autosave.enabled"
+msgstr "Enable autosave"
+
+msgid "ui.autosave.interval"
+msgstr "Minutes between autosaves"
+
+msgid "ui.autosave.retention"
+msgstr "Autosaves to keep"
+
+msgid "ui.autosave.apply"
+msgstr "Apply"
+
+msgid "ui.autosave.settings_read_failed"
+msgstr "Local preferences couldn't be read. This launch is using defaults."
+
+msgid "ui.autosave.settings_write_failed"
+msgstr "Autosave settings couldn't be saved. Check that local preferences are writable and try again."
+
+msgid "ui.autosave.failed"
+msgstr "Autosave failed. Recent progress is unsaved."
+
+msgid "ui.autosave.failed_previous"
+msgstr "Autosave failed. Recent progress is unsaved. Your previous save is still listed."
+
+msgid "ui.autosave.housekeeping_failed"
+msgstr "Autosave succeeded. Some local save information couldn't be updated."
+
+msgid "ui.access.settings"
+msgstr "Accessibility Settings"
+
+msgid "ui.access.session_status"
+msgstr "Session status and pacing controls"
+
+msgid "ui.access.onboarding_title"
+msgstr "Accessibility Setup"
+
+msgid "ui.access.onboarding_prompt"
+msgstr "Accessibility settings are available before you play."
+
+msgid "ui.access.open"
+msgstr "Open Accessibility Settings"
+
+msgid "ui.access.defaults"
+msgstr "Continue with Defaults"
+
+msgid "ui.access.preset"
+msgstr "Preset"
+
+msgid "ui.access.default"
+msgstr "Default"
+
+msgid "ui.access.high_dark"
+msgstr "High Contrast Dark"
+
+msgid "ui.access.high_light"
+msgstr "High Contrast Light"
+
+msgid "ui.access.large_text"
+msgstr "Large Text"
+
+msgid "ui.access.custom"
+msgstr "Custom"
+
+msgid "ui.access.contrast"
+msgstr "Contrast"
+
+msgid "ui.access.color_vision"
+msgstr "Color vision"
+
+msgid "ui.access.protanopia"
+msgstr "Protanopia"
+
+msgid "ui.access.deuteranopia"
+msgstr "Deuteranopia"
+
+msgid "ui.access.tritanopia"
+msgstr "Tritanopia"
+
+msgid "ui.access.ui_scale"
+msgstr "UI scale"
+
+msgid "ui.access.text_scale"
+msgstr "Text scale"
+
+msgid "ui.access.brightness"
+msgstr "In-game brightness"
+
+msgid "ui.access.percent"
+msgstr "{value}%"
+
+msgid "ui.access.preview_help"
+msgstr "Contrast, brightness, and scale changes preview immediately and revert unless kept."
+
+msgid "ui.access.confirm"
+msgstr "Keep visual changes?"
+
+msgid "ui.access.timeout"
+msgstr "Changes revert after {seconds} seconds unless you keep them."
+
+msgid "ui.access.keep"
+msgstr "Keep"
+
+msgid "ui.access.revert"
+msgstr "Revert"
+
+msgid "ui.access.read_failed"
+msgstr "Local preferences couldn't be read. This launch is using defaults."
+
+msgid "ui.access.write_failed"
+msgstr "The change couldn't be saved. Your previous settings are still in use."
+
+msgid "ui.input.menu"
+msgstr "Game Menu"
+
+msgid "ui.input.resume"
+msgstr "Return to game"
+
+msgid "ui.input.controls"
+msgstr "Controls"
+
+msgid "ui.input.accessibility"
+msgstr "Accessibility Settings"
+
+msgid "ui.input.leave"
+msgstr "Leave Game"
+
+msgid "ui.input.action"
+msgstr "Action"
+
+msgid "ui.input.family"
+msgstr "Input device"
+
+msgid "ui.input.keyboard"
+msgstr "Keyboard"
+
+msgid "ui.input.controller"
+msgstr "Controller"
+
+msgid "ui.input.capture"
+msgstr "Set shortcut"
+
+msgid "ui.input.reset_action"
+msgstr "Reset action"
+
+msgid "ui.input.reset_family"
+msgstr "Reset input device"
+
+msgid "ui.input.reset_all"
+msgstr "Reset all shortcuts"
+
+msgid "ui.input.close"
+msgstr "Close"
+
+msgid "ui.input.unbound"
+msgstr "No shortcut"
+
+msgid "ui.input.bound"
+msgstr "Bound to {binding}"
+
+msgid "ui.input.press_keyboard"
+msgstr "Press a key. Escape cancels."
+
+msgid "ui.input.press_controller"
+msgstr "Press a controller button. B cancels."
+
+msgid "ui.input.reserved"
+msgstr "This control is reserved for menu navigation."
+
+msgid "ui.input.conflict"
+msgstr "This shortcut also affects {actions}. Keep it?"
+
+msgid "ui.input.confirm"
+msgstr "Keep shortcut"
+
+msgid "ui.input.cancel"
+msgstr "Cancel"
+
+msgid "ui.input.save_failed"
+msgstr "Changes could not be saved. Existing shortcuts still apply."
+
+msgid "ui.input.invalid_store"
+msgstr "Saved shortcuts could not be read. Defaults are in use."
+
+msgid "ui.input.disconnected"
+msgstr "Controller disconnected"
+
+msgid "ui.input.disconnected_message"
+msgstr "The game is paused. Reconnect a controller or continue with keyboard and mouse."
+
+msgid "ui.input.reconnect"
+msgstr "Use connected controller"
+
+msgid "ui.input.continue_keyboard"
+msgstr "Continue with keyboard and mouse"
+
+msgid "ui.input.toggle_pause"
+msgstr "Pause or resume"
+
+msgid "ui.input.slower"
+msgstr "Slower"
+
+msgid "ui.input.faster"
+msgstr "Faster"
+
+msgid "ui.input.galaxy"
+msgstr "Galaxy view"
+
+msgid "ui.input.recenter"
+msgstr "Recenter map"
+
+msgid "ui.input.cancel_orders"
+msgstr "Cancel selected orders"
+
+msgid "ui.map.region"
+msgstr "Map records"
+
+msgid "ui.map.galaxy_navigation_hint"
+msgstr "GALAXY | click a system to inspect | wheel to zoom | middle drag to pan"
+
+msgid "ui.map.deployable_marker"
+msgstr "D{id} {name} | {state} | observed {observed}s"
+
+msgid "ui.map.record_systems"
+msgstr "Systems"
+
+msgid "ui.map.record_stations"
+msgstr "Stations"
+
+msgid "ui.map.record_deployables"
+msgstr "Deployables"
+
+msgid "ui.map.record_connectors"
+msgstr "Connectors"
+
+msgid "ui.map.record_unlocated"
+msgstr "Location unavailable"
+
+msgid "ui.map.record_ship_name"
+msgstr "Ship {id}"
+
+msgid "ui.map.record_connector_name"
+msgstr "Connector {id}"
+
+msgid "ui.map.record_row"
+msgstr "{name}, record {id}, {state}"
+
+msgid "ui.map.record_ship_row"
+msgstr "{name}, {state}"
+
+msgid "ui.map.inspect_record"
+msgstr "{name}, record {id}\n{state}\n{position}"
+
+msgid "ui.map.inspect_position"
+msgstr "{system} ({x}, {y})"
+
+msgid "ui.map.inspect_no_position"
+msgstr "Location unavailable"
+
+msgid "ui.map.inspect_observed"
+msgstr "Last observed at {time} s"
+
+msgid "ui.map.inspect_cargo_quantity"
+msgstr "Quantity {quantity}"
+
+msgid "ui.map.inspect_system"
+msgstr "System {name}"
+
+msgid "ui.map.inspect_ship"
+msgstr "INSPECTOR | S{id} | {spatial} | {order}"
+
+msgid "ui.map.inspect_ship_position"
+msgstr "at {system} ({x}, {y})"
+
+msgid "ui.map.inspect_ship_transit"
+msgstr "in transit C{connector} until {time}"
+
+msgid "ui.map.inspect_ship_contact"
+msgstr "observed contact"
+
+msgid "ui.map.inspect_ship_idle"
+msgstr "no current order"
+
+msgid "ui.map.inspect_choose"
+msgstr "Select a map record to inspect it."
+
+msgid "ui.map.inspect_unavailable"
+msgstr "{name} is no longer available."
+
+msgid "ui.map.inspect_announced"
+msgstr "Inspecting {record}"
+
+msgid "ui.map.inspect_selected"
+msgstr "{count} records selected"
+
+msgid "ui.map.order_accepted"
+msgstr "Map order accepted."
+
+msgid "ui.map.order_rejected"
+msgstr "Map order rejected."
+
 msgid "ui.dialogue.heading"
 msgstr "Conversations"
 
@@ -116,10 +617,10 @@ msgid "ui.cargo.heading"
 msgstr "Cargo collection"
 
 msgid "ui.map.ships"
-msgstr "Ships: select a focused ship"
+msgstr "Ships"
 
 msgid "ui.map.cargo"
-msgstr "Visible cargo: select a target"
+msgstr "Visible cargo"
 
 msgid "ui.cargo.select"
 msgstr "Select visible cargo to inspect. Ship focus stays unchanged."
@@ -309,3 +810,402 @@ msgstr "Cancel selected orders"
 
 msgid "ui.map.system_navigation_hint"
 msgstr "{system} | left select | right move | Shift-right append | cancel via button | wheel zoom | middle drag pan"
+
+msgid "ui.pacing.settings.title"
+msgstr "Pacing Settings"
+
+msgid "ui.pacing.settings.pause_required"
+msgstr "Pause for required dialogue replies"
+
+msgid "ui.pacing.settings.information"
+msgstr "Informational dialogue opens"
+
+msgid "ui.pacing.settings.combat"
+msgstr "Combat starts offscreen involving a player asset"
+
+msgid "ui.pacing.settings.ignore"
+msgstr "Ignore"
+
+msgid "ui.pacing.settings.pause"
+msgstr "Pause"
+
+msgid "ui.pacing.settings.cap"
+msgstr "Cap at {speed}x"
+
+msgid "ui.pacing.settings.cap_unavailable"
+msgstr "Cap at {speed}x (unavailable)"
+
+msgid "ui.pacing.settings.cap_defaults"
+msgstr "One or more saved speed caps are unavailable. The affected events use their default actions."
+
+msgid "ui.pacing.settings.speed_unavailable"
+msgstr "Couldn't read the configured speeds. Pacing settings changes are unavailable."
+
+msgid "ui.pacing.settings.read_failed"
+msgstr "Couldn't read saved preferences. Use Reset All in Settings to recover them."
+
+msgid "ui.pacing.settings.write_failed"
+msgstr "Couldn't save pacing preferences. Check local storage, then try again."
+
+msgid "ui.pacing.settings.apply"
+msgstr "Apply"
+
+msgid "ui.pacing.settings.reset"
+msgstr "Reset Pacing"
+
+msgid "ui.pacing.settings.reset_message"
+msgstr "Restore default pacing preferences for this device?"
+
+msgid "ui.settings.title"
+msgstr "Settings"
+
+msgid "ui.settings.language"
+msgstr "Language"
+
+msgid "ui.settings.automatic"
+msgstr "Automatic"
+
+msgid "ui.settings.locale.en"
+msgstr "English"
+
+msgid "ui.settings.pacing"
+msgstr "Pacing Settings"
+
+msgid "ui.settings.reset_title"
+msgstr "Reset Preferences"
+
+msgid "ui.settings.reset"
+msgstr "Reset"
+
+msgid "ui.settings.reset_language"
+msgstr "Reset language to Automatic"
+
+msgid "ui.settings.reset_autosave"
+msgstr "Reset autosave settings"
+
+msgid "ui.settings.reset_accessibility"
+msgstr "Reset accessibility settings"
+
+msgid "ui.settings.reset_all"
+msgstr "Reset all local preferences"
+
+msgid "ui.settings.reset_all_message"
+msgstr "Restore all settings on this device to their defaults? Your saved games will be kept."
+
+msgid "ui.settings.reset_preview"
+msgstr "{description}\n\nThe previous display settings will return in {seconds} seconds unless you keep this change."
+
+msgid "ui.settings.read_failed"
+msgstr "Local preferences could not be read. The game is using defaults. Reset all local preferences to save new choices."
+
+msgid "ui.settings.write_failed"
+msgstr "The preference change could not be saved. Check that the preferences are writable and try again."
+
+msgid "ui.settings.language_reopen"
+msgstr "The language choice was saved. Reopen the game to apply it."
+
+msgid "ui.map.view_galaxy"
+msgstr "GALAXY"
+
+msgid "ui.map.open_galaxy"
+msgstr "Galaxy"
+
+msgid "ui.map.view_system"
+msgstr "SYSTEM {system}"
+
+msgid "ui.map.unavailable"
+msgstr "Unavailable"
+
+msgid "ui.map.recenter"
+msgstr "Recenter"
+
+msgid "ui.map.connector_marker"
+msgstr "C{id}"
+
+msgid "ui.map.ship_marker"
+msgstr "S{id}"
+
+msgid "ui.map.inspect_order"
+msgstr "{status} {destination}"
+
+msgid "ui.map.destination_position"
+msgstr "({x}, {y})"
+
+msgid "ui.map.destination_system"
+msgstr "system {id}"
+
+msgid "ui.map.destination_entity"
+msgstr "entity {id}"
+
+msgid "ui.pacing.pause"
+msgstr "Pause"
+
+msgid "ui.pacing.resume"
+msgstr "Resume"
+
+msgid "ui.pacing.slower"
+msgstr "Slower"
+
+msgid "ui.pacing.faster"
+msgstr "Faster"
+
+msgid "ui.pacing.multiplier"
+msgstr "{speed}x"
+
+msgid "ui.pacing.paused"
+msgstr "PACE PAUSED | SELECTED {speed}x"
+
+msgid "ui.pacing.running"
+msgstr "PACE {speed}x"
+
+msgid "ui.pacing.defaulted"
+msgstr "PACING PREFERENCES DEFAULTED"
+
+msgid "ui.pacing.cap_fallback"
+msgstr "PACING CAP FALLBACK: {count} UNAVAILABLE"
+
+msgid "ui.pacing.event_applied"
+msgstr "PACE EVENT {action} APPLIED"
+
+msgid "ui.pacing.event_unchanged"
+msgstr "PACE EVENT {action} NO CHANGE"
+
+msgid "ui.pacing.event_summary"
+msgstr "{summary} | {notices}"
+
+msgid "ui.pacing.event_ignored"
+msgstr "{id} IGNORED"
+
+msgid "ui.pacing.event_suppressed"
+msgstr "{id} SUPPRESSED {action}"
+
+msgid "ui.pacing.event_requested"
+msgstr "{id} REQUESTED {action}"
+
+msgid "ui.pacing.event_no_change"
+msgstr "NO CHANGE"
+
+msgid "ui.pacing.event_pause"
+msgstr "PAUSE"
+
+msgid "ui.pacing.event_cap"
+msgstr "CAP {speed}x"
+
+msgid "ui.session.select_ship"
+msgstr "Select a ship"
+
+msgid "ui.session.group_move_queued"
+msgstr "Group move order queued"
+
+msgid "ui.session.move_queued"
+msgstr "Move order queued"
+
+msgid "ui.session.no_order_to_cancel"
+msgstr "No active order to cancel"
+
+msgid "ui.session.group_cancel_queued"
+msgstr "Group cancel order queued"
+
+msgid "ui.session.cancel_queued"
+msgstr "Cancel order queued"
+
+msgid "ui.session.order_unavailable"
+msgstr "Order unavailable"
+
+msgid "ui.session.no_order"
+msgstr "No current order"
+
+msgid "ui.session.order"
+msgstr "{status} / {reason} / {destination}"
+
+msgid "ui.session.moving"
+msgstr "moving until {time}"
+
+msgid "ui.session.transit"
+msgstr "in transit via C{id} until {time}"
+
+msgid "ui.session.motion_observed"
+msgstr "Observed motion"
+
+msgid "ui.session.stationary"
+msgstr "stationary"
+
+msgid "ui.session.control_unavailable"
+msgstr "Control unavailable"
+
+msgid "ui.session.no_controller"
+msgstr "No controller"
+
+msgid "ui.session.controller"
+msgstr "{kind}:{id}"
+
+msgid "ui.session.controller_player"
+msgstr "Player"
+
+msgid "ui.session.controller_autonomous"
+msgstr "Autonomous"
+
+msgid "ui.session.controller_script"
+msgstr "Script"
+
+msgid "ui.session.queue_unavailable"
+msgstr "QUEUE unavailable"
+
+msgid "ui.session.queue"
+msgstr "QUEUE {count}"
+
+msgid "ui.session.fact_gap"
+msgstr "FACT HISTORY INCOMPLETE"
+
+msgid "ui.session.fact_count"
+msgstr "FACTS {count}"
+
+msgid "ui.session.status"
+msgstr "SIM {time}   |   {view}   |   SHIPS {ships}   |   DEPLOYABLE RECORDS {deployables}   |   {control}   |   {queue}   |   {command}   |   {order}   |   {motion}   |   {facts}"
+
+msgid "ui.session.command_accepted"
+msgstr "{kind} accepted"
+
+msgid "ui.session.command_rejected"
+msgstr "Command rejected ({code})"
+
+msgid "ui.activity.empty"
+msgstr "ACTIVITY | No disclosed facts yet"
+
+msgid "ui.activity.gap"
+msgstr "ACTIVITY | Earlier retained facts are unavailable"
+
+msgid "ui.activity.appearance"
+msgstr "#{sequence} Entity appeared"
+
+msgid "ui.activity.disappearance"
+msgstr "#{sequence} Entity disappeared"
+
+msgid "ui.activity.departure"
+msgstr "#{sequence} Ship entered transit"
+
+msgid "ui.activity.arrival"
+msgstr "#{sequence} Ship arrived from transit"
+
+msgid "ui.activity.motion"
+msgstr "#{sequence} Ship motion changed"
+
+msgid "ui.activity.order"
+msgstr "#{sequence} Ship order changed"
+
+msgid "ui.activity.sensor"
+msgstr "#{sequence} Sensor observation changed"
+
+msgid "ui.activity.station"
+msgstr "#{sequence} Station activity"
+
+msgid "ui.activity.dialogue"
+msgstr "#{sequence} Conversation updated"
+
+msgid "ui.activity.relationship"
+msgstr "#{sequence} Relationship changed"
+
+msgid "ui.activity.update"
+msgstr "#{sequence} New activity"
+
+msgid "ui.order.status.queued"
+msgstr "Queued"
+
+msgid "ui.order.status.active"
+msgstr "Active"
+
+msgid "ui.order.status.waiting"
+msgstr "Waiting"
+
+msgid "ui.order.status.suspended"
+msgstr "Suspended"
+
+msgid "ui.order.status.completed"
+msgstr "Completed"
+
+msgid "ui.order.status.cancelled"
+msgstr "Cancelled"
+
+msgid "ui.order.status.failed"
+msgstr "Failed"
+
+msgid "ui.order.reason.queuedbehindactiveorder"
+msgstr "Queued behind the active order"
+
+msgid "ui.order.reason.movingtodestination"
+msgstr "Moving to destination"
+
+msgid "ui.order.reason.destinationreached"
+msgstr "Destination reached"
+
+msgid "ui.order.reason.cancelledbycommand"
+msgstr "Cancelled by command"
+
+msgid "ui.order.reason.replacedbycommand"
+msgstr "Replaced by command"
+
+msgid "ui.order.reason.suspendedbyscriptedoverride"
+msgstr "Suspended by a scripted override"
+
+msgid "ui.order.reason.resumingafterscriptedoverride"
+msgstr "Resuming after a scripted override"
+
+msgid "ui.order.reason.scriptedoverrideended"
+msgstr "Scripted override ended"
+
+msgid "ui.order.reason.waitingforconnectortransitcompletion"
+msgstr "Waiting for connector transit to finish"
+
+msgid "ui.order.reason.destinationbecameunreachable"
+msgstr "Destination became unreachable"
+
+msgid "ui.order.reason.targetremoved"
+msgstr "Target removed"
+
+msgid "ui.order.reason.awaitingactionexecution"
+msgstr "Waiting to carry out the action"
+
+msgid "ui.order.reason.actioncompleted"
+msgstr "Action completed"
+
+msgid "ui.order.reason.actionitemunavailable"
+msgstr "Required item is unavailable"
+
+msgid "ui.order.reason.actionitemreserved"
+msgstr "Required item is reserved"
+
+msgid "ui.order.reason.actioncapacityunavailable"
+msgstr "Insufficient capacity"
+
+msgid "ui.order.reason.actionunauthorized"
+msgstr "Action was not authorized"
+
+msgid "ui.order.reason.actioninvalidspatialstate"
+msgstr "Action unavailable at this location"
+
+msgid "ui.order.reason.actiondefinitionunavailable"
+msgstr "Action definition is unavailable"
+
+msgid "ui.order.reason.actionidentifierexhausted"
+msgstr "No identifier is available for this action"
+
+msgid "ui.order.reason.actionactorremoved"
+msgstr "Ship was removed"
+
+msgid "ui.order.reason.collectingcargo"
+msgstr "Collecting cargo"
+
+msgid "ui.map.overlay.observations"
+msgstr "Observation overlay"
+
+msgid "ui.map.overlay.description"
+msgstr "Highlights current, stale, and confirmed-missing station and sensor observations on system maps."
+
+msgid "ui.map.overlay.legend"
+msgstr "Current: solid ring. Stale: broken ring. Confirmed missing: cross."
+
+msgid "ui.activity.open"
+msgstr "Activity"
+
+msgid "ui.activity.open_unread"
+msgstr "Activity (new)"

@@ -10,6 +10,36 @@ namespace GalaxyCommand.GodotClient;
 internal static class UiLocalization
 {
     private static readonly HashSet<string> Diagnostics = [];
+    internal static IReadOnlyList<string> SupportedLocales { get; } = ["en"];
+
+    /// <summary>Applies the requested runtime locale using the installed, qualified locale list for player settings.</summary>
+    internal static void ApplyLocale(string? preference)
+    {
+        const string localeSwitch = "--locale=";
+        string? localeOverride = OS.GetCmdlineUserArgs()
+            .FirstOrDefault(argument => argument.StartsWith(localeSwitch, StringComparison.Ordinal)
+                && argument.Length > localeSwitch.Length);
+        if (localeOverride is not null)
+        {
+            TranslationServer.SetLocale(TranslationServer.StandardizeLocale(localeOverride[localeSwitch.Length..]));
+            return;
+        }
+
+        TranslationServer.SetLocale(FindSupportedLocale(preference) ?? FindSupportedLocale(OS.GetLocale()) ?? "en");
+    }
+
+    /// <summary>Finds the best installed catalog in a requested locale's fallback chain.</summary>
+    private static string? FindSupportedLocale(string? locale)
+    {
+        if (locale is null) return null;
+        string requested = TranslationServer.StandardizeLocale(locale);
+        return SupportedLocales
+            .Select(candidate => (Locale: candidate, Score: TranslationServer.CompareLocales(requested, candidate)))
+            .Where(candidate => candidate.Score > 0)
+            .OrderByDescending(candidate => candidate.Score)
+            .Select(candidate => candidate.Locale)
+            .FirstOrDefault();
+    }
 
     /// <summary>Resolves authored dialogue resources without translating literal participant names or reparsing them as markup.</summary>
     internal static DialogueFormattedText Dialogue(DialogueText text)
@@ -74,6 +104,13 @@ internal static class UiLocalization
     {
         string resource = key + ".name";
         return LookupTemplate(resource, Culture, null) ?? fallbacks.GetValueOrDefault(key, key.ToString());
+    }
+
+    internal static string ScenarioName(StaticScenarioSource scenario)
+    {
+        string resource = $"{scenario.PackageId}/scenario/{scenario.Id}.name";
+        return LookupTemplate(resource, Culture, null) ?? LookupTemplate(resource, CultureInfo.GetCultureInfo("en"), null)
+            ?? scenario.InvariantFallback;
     }
 
     /// <summary>Maps Godot locale spelling to .NET numeric formatting without introducing locale into session authority.</summary>
