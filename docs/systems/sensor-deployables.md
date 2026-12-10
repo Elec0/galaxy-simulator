@@ -509,7 +509,7 @@ views with observation times and stationary sources with retained radii. These
 are authoritative inputs for TASK-073, rather than player-filtered presentation.
 Pickup and explicit removal withdraw the source immediately. Completed TASK-073
 supplies coverage consumption, persistent discovery, stale views, refresh and
-confirmed absence. Player controls remain TASK-107. Owned action facts retain their
+confirmed absence. TASK-107 supplies player controls. Owned action facts retain their
 detail; covered non-owned facts use appearance/disappearance notices without
 actor, command, inventory, private cause or removal reason. Bounded disclosure
 receipts freeze this decision at commit, including across restoration.
@@ -537,11 +537,57 @@ now consumes the committed satellite sources and views for player coverage,
 presentation, stale/refresh/confirmed-absence records and checkpoint continuity.
 TASK-095 remains complete within its original runtime/content scope.
 
+## TASK-107 player interaction review
+
+The simulation already admits deploy and pickup orders. This review covers how
+the player chooses the ship, the cargo item or deployed target, the deployment
+position, and the order placement. The project owner approved this interaction
+for implementation.
+
+| Choice | Approved interaction |
+| --- | --- |
+| Acting ship | Use the focused player-owned ship that the player can command. Keep that ship focused when the player inspects a deployable on the map or in the accessible map list. Show the acting ship in the controls, including when several ships are selected. |
+| Item | Start in the focused ship's inspector. Offer the available deployable instances in its cargo by localized name, with a stable way to distinguish copies. Selecting an item captures its exact instance ID. |
+| Position | Choose `Deploy` to start a placement draft in the acting ship's current system. Open that system if needed. Set a point on the map with the pointer or enter signed whole system-local coordinates using focusable fields. Show the chosen position before a separate `Confirm deployment` action. Allow cancelling the draft through a visible control and the normal cancel input. |
+| Pickup | Inspect a live deployable owned by the same principal in the acting ship's system, then choose `Pick up`. Stale and confirmed-missing records remain available for inspection under the existing observation rules. |
+| Queue | Use the cargo collection pattern of an explicit `Replace orders` or `Append order` choice. Start with `Replace orders` selected and show the choice before submission. Keep the existing map move bindings and order cancellation. |
+
+Both actions use the existing [placement and range contract](#placement-contract).
+An out-of-range target can be submitted in the acting ship's system. The order
+moves the ship into range and then performs the action. Pickup also requires
+available cargo capacity. Approach orders reserve neither the item nor the
+pickup target or capacity.
+
+The controls use a focused-ship read through
+[`GameSession.CapturePresentation`](../architecture/presentation-snapshots.md)
+for available deployable cargo instances and their definition keys. This read
+is scoped to the permitted acting ship at the same completed boundary as
+selection. Pickup uses the inspected live deployable record and the projected
+eligibility for that ship. That eligibility is advisory. The application input
+buffer captures the exact ship, item and position or target, and queue choice.
+`GameSession` revalidates at admission and execution.
+
+While drafting placement, retain the selected ship, item, and system. Clear the
+draft if focus changes, the player leaves that system view, the ship enters
+transit, or the ship or item becomes unavailable. Recheck eligibility at
+confirmation so a refresh cannot silently substitute a different ship or item.
+Localized native controls expose the item, order placement, coordinates, and
+actions. Controls report input capture, while the activity feed reports
+deployment and pickup from the committed action facts. TASK-094 owns player
+order-failure notifications.
+
+The [Godot smoke check](../../tests/GalaxyCommand.Godot.Smoke/DeployableControls.gd)
+covers pointer and keyboard deployment, controller focus and activation,
+pickup, range and queue behavior, and draft cancellation and invalidation.
+It exercises the normal input path in the built-in game and development
+preview and checks the resulting cargo and observed deployables. Controller
+map pointing remains TASK-130, and TASK-131 owns desktop accessibility
+qualification.
+
 ## Deferred work
 
 `TASK-095` completes the accepted runtime lifecycle and range-order contracts.
-`TASK-107` owns player deployment/pickup controls, and `TASK-094` owns deferred
-player notification of order failure. `TASK-046`
+`TASK-094` owns deferred player notification of order failure. `TASK-046`
 owns combat targeting, shooting range, damage, destruction, and its resulting
 disposition.
 

@@ -6,6 +6,72 @@ namespace GalaxyCommand.Simulation.Tests;
 public sealed class DeployableObservationTests
 {
     [Fact]
+    public void DeployableActionsFollowFocusedPlayerShipAndItsAvailableExactItems()
+    {
+        using GameSession session = Create(otherX: 5000, playerCargo: 2);
+        ShipId player = new(1);
+        Assert.Null(Present(session).DeployableActions);
+        Assert.Contains(Present(session).World.Ships, ship => ship.Id == new ShipId(2));
+        Assert.Null(PresentFocused(session, new ShipId(2)).DeployableActions);
+
+        DeployableActionPresentationSnapshot initial = Assert.IsType<DeployableActionPresentationSnapshot>(
+            PresentFocused(session, player).DeployableActions);
+        Assert.Equal(player, initial.ShipId);
+        Assert.Equal(GameSessionTestFixture.System, initial.SystemId);
+        Assert.Equal(new[] { new ItemInstanceId(1), new ItemInstanceId(2) }, initial.AvailableItems.Select(item => item.ItemId));
+        Assert.All(initial.AvailableItems, item => Assert.Equal("satellite", item.DefinitionKey.LocalId.Value));
+
+        ReservePlayerCargo(session, new PhysicalReservationSubject.Discrete(new ItemInstanceId(1)));
+
+        DeployableActionPresentationSnapshot updated = Assert.IsType<DeployableActionPresentationSnapshot>(
+            PresentFocused(session, player).DeployableActions);
+        Assert.Equal(new ItemInstanceId(2), Assert.Single(updated.AvailableItems).ItemId);
+        Assert.Equal(2, initial.AvailableItems.Count);
+    }
+
+    [Fact]
+    public void PickupChoicesIncludeOnlyLiveOwnedTargetsWithRoomAndAllowAnApproach()
+    {
+        using GameSession session = Create(otherX: 5000);
+        EntityId foreign = Deploy(session, 2, 2, 5000);
+        EntityId owned = Deploy(session, 1, 1, 2500);
+        MovePlayer(session, -5000);
+
+        ShipId player = new(1);
+        GamePresentationSnapshot presentation = PresentFocused(session, player);
+        Assert.Contains(presentation.World.Deployables, observation => observation.View.EntityId == foreign
+            && observation.State == SensorObservationState.Live);
+        Assert.NotNull(presentation.DeployableActions);
+        Assert.Equal(owned, Assert.Single(presentation.DeployableActions.EligiblePickupTargetIds));
+
+        ReservePlayerCargo(session, new PhysicalReservationSubject.IncomingCapacity(new Quantity(10)));
+        Assert.Empty(PresentFocused(session, player).DeployableActions!.EligiblePickupTargetIds);
+    }
+
+    [Fact]
+    public void DeployableActionsFollowTheActingShipsCurrentSystemAndDisappearInTransit()
+    {
+        using GameSession session = Create(secondSystem: true);
+        EntityId owned = Deploy(session, 1, 1, 0);
+        ShipId player = new(1);
+        DeployableActionPresentationSnapshot? local = PresentFocused(session, player).DeployableActions;
+        Assert.NotNull(local);
+        Assert.Equal(owned, Assert.Single(local.EligiblePickupTargetIds));
+
+        SystemId otherSystem = new(2);
+        session.SubmitCommand(GameSessionTestFixture.Player,
+            new MoveShipCommand(player, new NavigationDestination.System(otherSystem), OrderPlacement.ReplaceAll));
+        Assert.Null(PresentFocused(session, player).DeployableActions);
+
+        GameSessionTestFixture.AdvanceUntilOrderTerminal(session);
+
+        GamePresentationSnapshot presentation = PresentFocused(session, player);
+        Assert.Contains(presentation.World.Deployables, observation => observation.View.EntityId == owned);
+        Assert.Equal(otherSystem, presentation.DeployableActions!.SystemId);
+        Assert.Empty(presentation.DeployableActions.EligiblePickupTargetIds);
+    }
+
+    [Fact]
     public void OwnedSatelliteRevealsExternalShipsAndWithdrawalRemovesCoverage()
     {
         using GameSession session = Create();
@@ -271,6 +337,18 @@ public sealed class DeployableObservationTests
     internal static CommandSource Other { get; } = new(CommandSourceKind.Autonomous, new CommandSourceId("other"));
     internal static GamePresentationSnapshot Present(GameSession session) => session.CapturePresentation(
         new GamePresentationRequest(GameSessionTestFixture.Principal, [], null, null, 256));
+
+    private static GamePresentationSnapshot PresentFocused(GameSession session, ShipId ship) => session.CapturePresentation(
+        new GamePresentationRequest(GameSessionTestFixture.Principal, [ship], ship, null, 256));
+
+    /// <summary>Reserves player cargo through its authoritative inventory commit boundary.</summary>
+    private static void ReservePlayerCargo(GameSession session, PhysicalReservationSubject subject)
+    {
+        InventoryCommitBatchResult result = session.CommitInventoryMutations([new ReservePhysicalInventoryProposal(
+            new InventoryOperationKey(InventoryOperationSourceKind.Explicit, 1), new InventoryId(1), subject,
+            new ReservationOwner.TransportJob(new TransportJobId(1)))]);
+        Assert.True(Assert.Single(result.Outcomes).WasApplied);
+    }
 
     internal static EntityId Deploy(GameSession session, ulong ship, ulong item, long x)
     {

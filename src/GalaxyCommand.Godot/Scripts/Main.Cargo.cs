@@ -47,6 +47,7 @@ public partial class Main
         scroll.AddChild(content);
         panel.AccessibilityName = UiLocalization.Text("ui.map.region");
         ConfigureMapInspection(content);
+        ConfigureDeployableControls(content);
         AddCargoLabel(content, "ui.cargo.heading");
         _cargoDetails = AddCargoLabel(content, "ui.cargo.select");
         _fieldDetails = AddCargoLabel(content, "ui.cargo.no_field");

@@ -1209,3 +1209,66 @@ msgstr "Activity"
 
 msgid "ui.activity.open_unread"
 msgstr "Activity (new)"
+
+msgid "ui.deployable.heading"
+msgstr "Deployables"
+
+msgid "ui.deployable.choose_ship"
+msgstr "Focus a ship you can command to deploy or pick up a deployable."
+
+msgid "ui.deployable.acting_ship"
+msgstr "Acting ship {ship}"
+
+msgid "ui.deployable.items"
+msgstr "Available deployable cargo"
+
+msgid "ui.deployable.item"
+msgstr "{name} (item {id})"
+
+msgid "ui.deployable.order_placement"
+msgstr "Deployable order placement"
+
+msgid "ui.deployable.begin"
+msgstr "Deploy"
+
+msgid "ui.deployable.pickup"
+msgstr "Pick up inspected deployable"
+
+msgid "ui.deployable.x"
+msgstr "System X coordinate"
+
+msgid "ui.deployable.y"
+msgstr "System Y coordinate"
+
+msgid "ui.deployable.choose_position"
+msgstr "Choose a point on the map or enter both coordinates as whole numbers."
+
+msgid "ui.deployable.invalid_position"
+msgstr "One or both coordinates are invalid. Enter whole numbers within the map coordinate range."
+
+msgid "ui.deployable.chosen_position"
+msgstr "Deployment point ({x}, {y})"
+
+msgid "ui.deployable.confirm"
+msgstr "Confirm deployment"
+
+msgid "ui.deployable.cancel"
+msgstr "Cancel placement"
+
+msgid "ui.deployable.draft_cancelled"
+msgstr "Placement cancelled."
+
+msgid "ui.deployable.draft_unavailable"
+msgstr "Placement cleared because the ship, cargo item, or system view changed."
+
+msgid "ui.deployable.deploy_queued"
+msgstr "Deployment order submitted."
+
+msgid "ui.deployable.pickup_queued"
+msgstr "Pickup order submitted."
+
+msgid "ui.deployable.deployed"
+msgstr "Ship {ship} deployed {name}."
+
+msgid "ui.deployable.picked_up"
+msgstr "Ship {ship} picked up {name}."

@@ -357,6 +357,13 @@ public partial class Main
             _activeController = null;
 
         if (_session is null || CrossSurfaceModalVisible() || _controllerDisconnectPending) return;
+        // The placement draft consumes local cancel before Escape can open the session menu.
+        if (_deployableInspector.IsPlacing && @event.IsActionPressed("ui_cancel"))
+        {
+            GetViewport().SetInputAsHandled();
+            CancelDeployment();
+            return;
+        }
         if (!TryReadShortcut(@event, out GameplayShortcut shortcut)) return;
         if (shortcut == KeyboardShortcut(Key.Escape) || shortcut == ControllerShortcut(JoyButton.Start))
         {
@@ -364,6 +371,9 @@ public partial class Main
             ShowSessionMenu();
             return;
         }
+
+        if (_deployableInspector.IsPlacing && @event is InputEventKey
+            && GetViewport().GuiGetFocusOwner() is LineEdit) return;
 
         GameplayShortcutAction[] actions = _shortcuts.ActionsFor(shortcut);
         if (actions.Length == 0) return;

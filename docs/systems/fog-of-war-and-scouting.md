@@ -274,8 +274,8 @@ the [TASK-095 decision register](sensor-deployables.md#owner-decisions-and-remai
 The owner resumed the requested satellite observation work under TASK-073 after
 review confirmed that TASK-095's runtime/content delivery was complete. This
 bounded delivery consumes that runtime's actual committed views and sources.
-Station composition/runtime remains with TASK-057 and TASK-105; player deploy
-and pickup controls remain TASK-107.
+Station composition and runtime belong to TASK-057 and TASK-105. TASK-107
+supplies player deployment and pickup controls.
 
 The review found four integration points: the player source union was ship-only,
 the presentation world had no deployable records, the session had no persistent

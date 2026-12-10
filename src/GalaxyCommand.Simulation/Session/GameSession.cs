@@ -263,9 +263,11 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         GameFactReadResult facts = ReadFactsAfter(
             request.FactCursor,
             request.MaximumFactCount);
+        IReadOnlyList<ObservedSensorDeployableSnapshot> deployables = CaptureObservedDeployables();
         return GamePresentationSnapshotFactory.Create(world, request, facts,
-            _runtime.CaptureShipCoverage(request.ObserverPrincipalId), CaptureObservedDeployables(),
-            CaptureVisibleCargo(), CaptureCargoCollectionProgress(), CaptureObservedStations());
+            _runtime.CaptureShipCoverage(request.ObserverPrincipalId), deployables,
+            CaptureVisibleCargo(), CaptureCargoCollectionProgress(), CaptureObservedStations(),
+            _runtime.CaptureDeployableActions(request.FocusedShipId, _playerCommandSource, deployables));
     }
 
     /// <summary>

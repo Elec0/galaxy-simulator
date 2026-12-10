@@ -385,6 +385,7 @@ public partial class Main : Node
 		RefreshDialogueControls(_presentation.Facts);
 		RefreshCargoControls();
 		RefreshMapInspection();
+		RefreshDeployableControls();
 		_factCursor = _presentation.NextFactCursor;
 
 		GamePresentationWorldSnapshot snapshot = _presentation.World;
@@ -477,6 +478,10 @@ public partial class Main : Node
 		ObservedCargoAppearanceFact appeared => UiLocalization.Text("ui.cargo.appeared",
 			("type", CargoName(appeared.Cargo.DefinitionKey)), ("quantity", appeared.Cargo.Quantity)),
 		ObservedCargoDisappearanceFact => UiLocalization.Text("ui.cargo.disappeared"),
+		SensorDeployedFact deployed => UiLocalization.Text("ui.deployable.deployed", ("ship", Id(deployed.ActingShipId.Value)),
+			("name", CargoName(deployed.Sensor.DefinitionKey))),
+		SensorPickedUpFact pickedUp => UiLocalization.Text("ui.deployable.picked_up", ("ship", Id(pickedUp.ActingShipId.Value)),
+			("name", CargoName(pickedUp.Sensor.DefinitionKey))),
 		PlayerCommandOutcomeFact command => DescribeCommandOutcome(command),
 		_ => UiLocalization.Text(ActivityKindKey(envelope.Fact), ("sequence", Id(envelope.Sequence.Value))),
 	};

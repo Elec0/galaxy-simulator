@@ -243,7 +243,8 @@ public sealed record GamePresentationSnapshot
         GamePresentationEntitySelection entitySelection,
         GamePresentationFactReadResult facts,
         IReadOnlyList<GamePresentationFactEnvelope> selectedShipFacts,
-        GameFactSequence? nextFactCursor)
+        GameFactSequence? nextFactCursor,
+        DeployableActionPresentationSnapshot? deployableActions)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(relationships);
@@ -258,6 +259,7 @@ public sealed record GamePresentationSnapshot
         Facts = facts;
         SelectedShipFacts = selectedShipFacts;
         NextFactCursor = nextFactCursor;
+        DeployableActions = deployableActions;
     }
 
     public GamePresentationWorldSnapshot World { get; }
@@ -267,6 +269,9 @@ public sealed record GamePresentationSnapshot
     public GamePresentationSelection Selection { get; }
 
     public GamePresentationEntitySelection EntitySelection { get; }
+
+    /// <summary>Advisory actions for the focused ship when the player can command it in a system.</summary>
+    public DeployableActionPresentationSnapshot? DeployableActions { get; }
 
     public GamePresentationFactReadResult Facts { get; }
 
@@ -293,7 +298,8 @@ internal static class GamePresentationSnapshotFactory
         IReadOnlyList<ObservedSensorDeployableSnapshot>? deployables = null,
         IReadOnlyList<CargoObjectView>? cargoObjects = null,
         IReadOnlyList<CargoCollectionProgressView>? cargoCollectionProgress = null,
-        IReadOnlyList<ObservedStationSnapshot>? stations = null)
+        IReadOnlyList<ObservedStationSnapshot>? stations = null,
+        DeployableActionPresentationSnapshot? deployableActions = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(request);
@@ -354,7 +360,8 @@ internal static class GamePresentationSnapshotFactory
             GamePresentationEntitySelection.Resolve(observedWorld, request),
             scopedFacts,
             selectedShipFacts,
-            nextFactCursor);
+            nextFactCursor,
+            deployableActions);
     }
 
     /// <summary>

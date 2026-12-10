@@ -133,6 +133,8 @@ public partial class Main
         if (what != NotificationTranslationChanged || _dialoguePanel is null || _session is null) return;
         LocalizeSessionHeader();
         LocalizeObservationOverlay();
+        LocalizeDeployableControls();
+        if (_presentation is not null) RefreshDeployableControls();
         foreach ((Control control, string key) in _dialogueApplicationLabels)
         {
             string text = UiLocalization.Text(key);

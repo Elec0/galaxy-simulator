@@ -64,7 +64,7 @@ func _run():
     if not check(inspector.text.contains("Active") and status.text.contains("accepted"), "Right-click must admit a move order"): return
     var cancel
     for button in main.find_children("*", "Button", true, false):
-        if button.text.contains("Cancel"):
+        if button.is_visible_in_tree() and button.text == "Cancel focused ship order":
             cancel = button
             break
     if not check(cancel != null and not cancel.disabled, "The cancel-order button must be available for an active order"): return

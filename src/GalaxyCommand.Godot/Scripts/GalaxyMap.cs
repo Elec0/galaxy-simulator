@@ -44,6 +44,8 @@ public partial class GalaxyMap : Control
 	private float _systemZoom = 1.0f;
 	private bool _isPanning;
 	private bool _showObservationOverlay;
+	private bool _placingDeployable;
+	private SystemPosition? _deploymentPosition;
 	private Vector2 _lastPointerPosition;
 	private MapScale _scale = MapScale.Galaxy;
 
@@ -51,6 +53,7 @@ public partial class GalaxyMap : Control
 	public event Action? ViewChanged;
 	public event Action<SystemPosition, OrderPlacement>? DestinationRequested;
 	public event Action<EntityId>? CargoSelected;
+	internal event Action<SystemPosition>? DeploymentPositionRequested;
 	public EntityId? SelectedCargoId { get; private set; }
 
 	public IReadOnlyList<ShipId> SelectedShipIds => _selectedShipIds.ToArray();
@@ -62,6 +65,15 @@ public partial class GalaxyMap : Control
 	internal IReadOnlyList<SemanticMapIdentity> SelectedInspectionIds => _selectedInspectionIds.ToArray();
 
 	internal SystemId? ActiveSystemId => _scale == MapScale.System ? _systemContext : null;
+
+	/// <summary>Shows the current local draft point and routes left clicks to placement while the draft is active.</summary>
+	internal void SetDeploymentPlacement(bool active, SystemPosition? position)
+	{
+		if (_placingDeployable == active && _deploymentPosition == position) return;
+		_placingDeployable = active;
+		_deploymentPosition = position;
+		QueueRedraw();
+	}
 
 	/// <summary>Changes only the optional canvas cues for permitted observation records.</summary>
 	internal void SetObservationOverlay(bool enabled)
@@ -270,6 +282,13 @@ public partial class GalaxyMap : Control
 			return;
 		}
 
+		if (_placingDeployable && ActiveSystemId is { } placementSystem)
+		{
+			DeploymentPositionRequested?.Invoke(new(placementSystem, SystemPositionAt(mouse.Position)));
+			AcceptEvent();
+			return;
+		}
+
 		SelectAt(mouse);
 	}
 
@@ -443,6 +462,19 @@ public partial class GalaxyMap : Control
 				MapInk("f5c86b"));
 			DrawString(ThemeDB.FallbackFont, position + new Vector2(10, 5), UiLocalization.Text("ui.map.ship_marker", ("id", ship.Id.Value.ToString(CultureInfo.InvariantCulture))), fontSize: MapFont(12), modulate: MapInk("d8bb78"));
 		}
+
+		DrawDeploymentPosition(system.Id);
+	}
+
+	/// <summary>Marks the chosen draft point when it is inside the current canvas.</summary>
+	private void DrawDeploymentPosition(SystemId system)
+	{
+		if (!_placingDeployable || _deploymentPosition is not { } position || position.SystemId != system) return;
+		Vector2 point = ToSystemView(position.Position);
+		if (!new Rect2(Vector2.Zero, Size).HasPoint(point)) return;
+		DrawArc(point, 10.0f, 0, Mathf.Tau, 24, _mapFocus, 2.0f, true);
+		DrawLine(point - new Vector2(14, 0), point + new Vector2(14, 0), _mapFocus, 2.0f, true);
+		DrawLine(point - new Vector2(0, 14), point + new Vector2(0, 14), _mapFocus, 2.0f, true);
 	}
 
 	/// <summary>Differentiates retained observation states by fill and shape, independently of color.</summary>
@@ -628,20 +660,15 @@ public partial class GalaxyMap : Control
 
 		if (FocusedShipId is not null)
 		{
-			SpatialPosition destination = SystemMapCoordinateTransform.ScreenToSystemPosition(
-				mouse.Position.X,
-				mouse.Position.Y,
-				Size.X,
-				Size.Y,
-				_systemCamera.X,
-				_systemCamera.Y,
-				_systemZoom);
 			DestinationRequested?.Invoke(
-				new SystemPosition(system.Id, destination),
+				new SystemPosition(system.Id, SystemPositionAt(mouse.Position)),
 				mouse.ShiftPressed ? OrderPlacement.Append : OrderPlacement.ReplaceAll);
 			AcceptEvent();
 		}
 	}
+
+	private SpatialPosition SystemPositionAt(Vector2 pointer) => SystemMapCoordinateTransform.ScreenToSystemPosition(
+		pointer.X, pointer.Y, Size.X, Size.Y, _systemCamera.X, _systemCamera.Y, _systemZoom);
 
 	private void PanBy(Vector2 screenDelta)
 	{
@@ -687,7 +714,7 @@ public partial class GalaxyMap : Control
 
 	private Vector2 FromSystemView(Vector2 position) => _systemCamera + ((position - (Size / 2)) / _systemZoom);
 
-	private static Vector2 ToVector(SpatialPosition position) => new((float)position.X.Units, (float)-position.Y.Units);
+	private static Vector2 ToVector(SpatialPosition position) => new((float)position.X.Units, -(float)position.Y.Units);
 
 	private static Vector2 ToGodotVector(System.Numerics.Vector2 vector) => new(vector.X, vector.Y);
 

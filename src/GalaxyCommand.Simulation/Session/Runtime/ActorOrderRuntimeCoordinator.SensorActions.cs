@@ -159,15 +159,58 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     private static GameplayCommandHandlingResult SensorCommandRejected(SensorActionFailure reason) =>
         new(CommandResult.Rejected(CommandRejectionCodes.InvalidIntent, $"Sensor action is unavailable: {reason}."));
 
+    /// <summary>Projects exact cargo and visible pickup choices for the player-controlled focus without planning or reserving work.</summary>
+    internal DeployableActionPresentationSnapshot? CaptureDeployableActions(ShipId? focus, CommandSource playerSource,
+        IReadOnlyList<ObservedSensorDeployableSnapshot> observations)
+    {
+        if (_sensorDeployableDefinitions.Count == 0 || focus is not { } ship
+            || _lifecycle.GetShip(ship) is not { } actor || actor.PrincipalId != PlayerObserverPrincipalId
+            || GetAuthorizedSensorCargo(actor, playerSource) is not { } cargo
+            || _movement.PositionAt(ship, CurrentTime) is not { } position)
+            return null;
+
+        IEnumerable<DeployableCargoItemSnapshot> items = cargo.DiscreteItemIds
+            .Where(itemId => !cargo.IsDiscreteReserved(itemId))
+            .OrderBy(itemId => itemId.Value)
+            .Select(itemId => cargo.GetDiscrete(itemId)!)
+            .Where(item => _lifecycle.GetSensorDefinition(item.DefinitionKey) is not null)
+            .Select(item => new DeployableCargoItemSnapshot(item.Id, item.DefinitionKey));
+        IEnumerable<EntityId> pickupTargets = observations
+            .Where(observation => observation.State == SensorObservationState.Live
+                && observation.View.PrincipalId == actor.PrincipalId
+                && observation.View.Position.SystemId == position.SystemId)
+            .Select(observation => observation.View)
+            .Where(view => _lifecycle.GetSensorDefinition(view.DefinitionKey) is { } definition
+                && SensorPickupResourceFailure(_lifecycle.GetDeployedSensor(view.EntityId), actor.PrincipalId, definition, cargo) is null)
+            .Select(view => view.EntityId);
+        return new DeployableActionPresentationSnapshot(ship, position.SystemId, items, pickupTargets);
+    }
+
+    /// <summary>Allows sensor actions only through the current controller while cargo remains with the actor's principal.</summary>
+    private Inventory? GetAuthorizedSensorCargo(GameSessionShip actor, CommandSource source)
+    {
+        if (_control.CheckCommand(actor.Id, source) != ActorCommandEligibility.Eligible
+            || _movement.GetState(actor.Id) is ShipSpatialState.InteractionControlled) return null;
+        Inventory cargo = _lifecycle.GetRequiredCargo(actor.Id);
+        return cargo.Custody?.ControllingPrincipalId == actor.PrincipalId ? cargo : null;
+    }
+
+    /// <summary>Checks the live target and available capacity before an order may seek pickup range.</summary>
+    private static SensorActionFailure? SensorPickupResourceFailure(DeployedSensorSnapshot? sensor, PrincipalId principal,
+        SensorDeployableDefinition definition, Inventory cargo)
+    {
+        if (sensor is null) return SensorActionFailure.TargetRemoved;
+        if (sensor.PrincipalId != principal || sensor.DefinitionKey != definition.Key) return SensorActionFailure.Unauthorized;
+        if (definition.Physical.CapacityCost > cargo.RemainingCapacity) return SensorActionFailure.InsufficientCapacity;
+        return null;
+    }
+
     /// <summary>Rechecks all non-range eligibility from current authority; outside range remains ordinary progress.</summary>
     private SensorActionFailure? SensorEligibility(ShipId ship, CommandSource source, ShipActionIntent.Sensor action)
     {
         if (!_orders.Contains(ship)) return SensorActionFailure.MissingActor;
-        if (_control.CheckCommand(ship, source) != ActorCommandEligibility.Eligible
-            || _movement.GetState(ship) is ShipSpatialState.InteractionControlled) return SensorActionFailure.Unauthorized;
         GameSessionShip actor = _lifecycle.GetRequiredShip(ship);
-        Inventory cargo = _lifecycle.GetRequiredCargo(ship);
-        if (actor.CargoInventoryId != action.CargoInventoryId || cargo.Custody?.ControllingPrincipalId != actor.PrincipalId)
+        if (GetAuthorizedSensorCargo(actor, source) is not { } cargo || cargo.Id != action.CargoInventoryId)
             return SensorActionFailure.Unauthorized;
         SensorDeployableDefinition? definition = _lifecycle.GetSensorDefinition(action.DefinitionKey);
         if (definition is null) return SensorActionFailure.DefinitionUnavailable;
@@ -176,13 +219,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             if (cargo.GetDiscrete(deployment.ItemId)?.DefinitionKey != action.DefinitionKey) return SensorActionFailure.ItemUnavailable;
             if (cargo.IsDiscreteReserved(deployment.ItemId)) return SensorActionFailure.ItemReserved;
         }
-        else if (action is ShipActionIntent.PickupSensor pickup)
-        {
-            DeployedSensorSnapshot? sensor = _lifecycle.GetDeployedSensor(pickup.TargetEntityId);
-            if (sensor is null) return SensorActionFailure.TargetRemoved;
-            if (sensor.PrincipalId != actor.PrincipalId || sensor.DefinitionKey != action.DefinitionKey) return SensorActionFailure.Unauthorized;
-            if (definition.Physical.CapacityCost > cargo.RemainingCapacity) return SensorActionFailure.InsufficientCapacity;
-        }
+        else if (action is ShipActionIntent.PickupSensor pickup
+            && SensorPickupResourceFailure(_lifecycle.GetDeployedSensor(pickup.TargetEntityId), actor.PrincipalId, definition, cargo) is { } failure)
+            return failure;
         if (!TrySensorTarget(ship, action, out SystemPosition target, out _)
             || _movement.PositionAt(ship, CurrentTime) is not { } position || position.SystemId != target.SystemId)
             return SensorActionFailure.InvalidSpatialState;
