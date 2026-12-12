@@ -40,18 +40,6 @@ No task is currently queued here.
 
 ## Future parking lot
 
-<a id="task-131"></a>
-
-- [ ] **TASK-131: Qualify desktop accessibility on macOS and Windows**
-  - Run the accepted accessibility matrix on desktop builds after the relevant
-    shell surfaces are ready. Verify VoiceOver narration on macOS, NVDA narration
-    on Windows, and physical Xbox controller navigation and disconnect recovery
-    on both platforms. Include keyboard focus, supported scale and contrast
-    combinations, and platform display scaling.
-  - Record the desktop build, OS, assistive technology, controller, viewport,
-    and results. Identify Windows VM coverage where applicable.
-  - Context: [Executable acceptance matrix](application/accessibility.md#executable-acceptance-matrix)
-
 <a id="task-129"></a>
 
 - [ ] **TASK-129: Define mod disablement and saved-game compatibility**
@@ -565,6 +553,18 @@ the project-level **Near-term work** section above.
   - Context: [Player experience](direction/player-experience.md) · [Economy](systems/economy.md) · [Factions](systems/factions.md)
 
 ### Far term
+
+<a id="task-131"></a>
+
+- [ ] **TASK-131: Qualify desktop accessibility on macOS and Windows**
+  - Run the accepted accessibility matrix on desktop builds after the relevant
+    shell surfaces are ready. Verify VoiceOver narration on macOS, NVDA narration
+    on Windows, and physical Xbox controller navigation and disconnect recovery
+    on both platforms. Include keyboard focus, supported scale and contrast
+    combinations, and platform display scaling.
+  - Record the desktop build, OS, assistive technology, controller, viewport,
+    and results. Identify Windows VM coverage where applicable.
+  - Context: [Executable acceptance matrix](application/accessibility.md#executable-acceptance-matrix)
 
 <a id="task-126"></a>
 
