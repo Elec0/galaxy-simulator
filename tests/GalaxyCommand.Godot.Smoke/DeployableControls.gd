@@ -1,10 +1,13 @@
 # Run against a copied project with an isolated user directory. Pass -- --built-in to use Minimal New Game.
 # Pass -- --built-in --controller-pointing to exercise the controller reticle path.
+# For -- --built-in --wide-pointing, set the starter ship's x and y in the copied
+# BuiltInContent/galaxy-command.core/minimal.json beside the game DLL to (2^50, -2^50).
 extends SceneTree
 
 const HEADER = "Interface/Header/Content/ViewControls/"
 const STATUS = "Interface/StatusPanel/Scroll/Margin/Content/"
 const HOME = "Home/Center/Content/"
+const COORDINATE_LIMIT = 1 << 50
 
 var main: Node
 var tree: Tree
@@ -321,6 +324,61 @@ func verify_controller_pointing() -> bool:
     return check(status.text.contains("sensor.deploy accepted") and status.text.contains("QUEUE 0"),
         "Separate deployment confirmation must submit the controller-selected position")
 
+func verify_wide_pointing() -> bool:
+    var move: Button = main.get_node(HEADER + "MoveOnMap")
+    var recenter: Button = main.get_node(HEADER + "Recenter")
+    var hint: Label = main.get_node("Interface/Header/Content/NavigationHint")
+    var choose: Button = main.find_child("ChooseDeploymentOnMap", true, false)
+    var map: Control = main.get_node("GalaxyMap")
+    await inspect_record(find_record(tree.get_root(), "Ship 1,"))
+    var origin := "(%d %d)" % [COORDINATE_LIMIT, -COORDINATE_LIMIT]
+    if not check(inspector.text.replace(",", "").contains(origin),
+        "The wide-pointing fixture must place the ship at (+2^50, -2^50)"): return false
+    recenter.emit_signal("pressed")
+    await settle()
+    move.grab_focus()
+    await press_joy(JOY_BUTTON_A)
+    if not check(hint.text.replace(",", "").contains("Point " + origin),
+        "Recentering must preserve the fixture's exact coordinates"): return false
+    await press_joy(JOY_BUTTON_DPAD_LEFT)
+    await press_joy(JOY_BUTTON_DPAD_UP)
+    var target_x := COORDINATE_LIMIT - 1
+    var target_y := -COORDINATE_LIMIT + 1
+    var target := "(%d %d)" % [target_x, target_y]
+    if not check(hint.text.replace(",", "").contains("Point " + target),
+        "D-pad must nudge by one unit on each axis at the coordinate limit. Hint: " + hint.text): return false
+    await press_joy(JOY_BUTTON_A)
+    if not check(status.text.contains("ship.move accepted") and status.text.replace(",", "").contains(target),
+        "Move must admit the exact destination displayed while pointing"): return false
+
+    recenter.emit_signal("pressed")
+    await settle()
+    var pointer := map.get_global_rect().get_center() + Vector2(-36, -24)
+    await click_map(pointer, MOUSE_BUTTON_WHEEL_UP)
+    var pointer_x := COORDINATE_LIMIT - 36
+    var pointer_y := -COORDINATE_LIMIT + 24
+    await click_map(pointer, MOUSE_BUTTON_RIGHT)
+    if not check(status.text.contains("ship.move accepted") and status.text.replace(",", "").contains("(%d %d)" % [pointer_x, pointer_y]),
+        "Mouse Move must retain the exact destination under cursor-centred zoom"): return false
+
+    await activate(begin)
+    await click_map(pointer, MOUSE_BUTTON_LEFT)
+    if not check(x_field.text == str(pointer_x) and y_field.text == str(pointer_y),
+        "Pointer placement must stage the same exact coordinate as Mouse Move"): return false
+
+    recenter.emit_signal("pressed")
+    await settle()
+    choose.grab_focus()
+    await press_joy(JOY_BUTTON_A)
+    await press_joy(JOY_BUTTON_DPAD_LEFT)
+    await press_joy(JOY_BUTTON_DPAD_UP)
+    await press_joy(JOY_BUTTON_A)
+    if not check(x_field.text == str(target_x) and y_field.text == str(target_y) and not confirm.disabled,
+        "Deployment must stage the same one-unit destination after zoom"): return false
+    await activate(confirm)
+    return check(status.text.contains("sensor.deploy accepted"),
+        "Deployment confirmation must submit the staged point through normal admission")
+
 func verify_coordinate_draft_and_queue() -> bool:
     var map: Control = main.get_node("GalaxyMap")
     await click_map(map.get_global_rect().get_center() + Vector2(80, 45), MOUSE_BUTTON_RIGHT)
@@ -464,6 +522,11 @@ func run():
         await settle()
     if not check(pause.text == "Resume", "Pause must hold movement while verifying command order"): return
     if builtin:
+        if "--wide-pointing" in OS.get_cmdline_user_args():
+            if not await verify_wide_pointing(): return
+            print("PASS: exact controller Move and deployment plus cursor-centred pointer placement at the coordinate limit")
+            quit(0)
+            return
         if "--controller-pointing" in OS.get_cmdline_user_args():
             if not await verify_controller_pointing(): return
             print("PASS: controller reticle move, append, cancel and deployment")

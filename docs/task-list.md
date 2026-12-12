@@ -40,15 +40,6 @@ No task is currently queued here.
 
 ## Future parking lot
 
-<a id="task-133"></a>
-
-- [ ] **TASK-133: Preserve system-map pointing precision at large coordinates**
-  - Review the shared map camera and pointer conversion against the supported
-    system-local coordinate envelope. Single-precision camera math loses
-    one-unit resolution above roughly `2^24` on either axis, which can make
-    controller fine adjustments ineffective.
-  - Context: [Controller pointing](application/application-shell-and-map-experience.md#task-130-controller-pointing) · [Coordinate scale](architecture/system-local-coordinate-scale.md#precision-bounds-and-numerical-safety)
-
 <a id="task-131"></a>
 
 - [ ] **TASK-131: Qualify desktop accessibility on macOS and Windows**
@@ -760,6 +751,17 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-133"></a>
+
+- [x] **TASK-133: Preserve system-map pointing precision at large coordinates**
+  - Preserved one-unit nudges and fractional camera offsets across the
+    system-local coordinate envelope. Mouse and controller pointing share
+    the inverse transform for Move and deployment. Map markers and sensor
+    coverage share camera-relative projection.
+  - [TASK-131](#task-131) owns physical controller and desktop accessibility
+    qualification.
+  - Context: [Controller pointing](application/application-shell-and-map-experience.md#task-130-controller-pointing) · [Coordinate scale](architecture/system-local-coordinate-scale.md#precision-bounds-and-numerical-safety)
+
 <a id="task-132"></a>
 
 - [x] **TASK-132: Define and expose player sensor coverage for the map**
@@ -767,7 +769,7 @@ the project-level **Near-term work** section above.
     a system-map overlay behind existing map markers. The overlay is on by
     default and can be turned off.
   - [TASK-131](#task-131) owns desktop accessibility qualification.
-    [TASK-133](#task-133) tracks map-camera precision at large coordinates.
+    [TASK-133](#task-133) delivered map-camera precision at large coordinates.
   - Context: [Map overlays](application/application-shell-and-map-experience.md#overlays-and-activity-surface) · [Sensor coverage](systems/fog-of-war-and-scouting.md#sensor-coverage)
 
 <a id="task-094"></a>
@@ -788,7 +790,7 @@ the project-level **Near-term work** section above.
     camera and order paths, including Move queue choices and separate
     deployment confirmation.
   - [TASK-131](#task-131) tracks physical controller and desktop accessibility
-    qualification. [TASK-133](#task-133) tracks camera precision at large
+    qualification. [TASK-133](#task-133) delivered camera precision at large
     coordinates.
   - Context: [Controller pointing](application/application-shell-and-map-experience.md#task-130-controller-pointing) · [Input and focus](application/accessibility.md#input-and-focus)
 

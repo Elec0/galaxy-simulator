@@ -19,9 +19,7 @@ public partial class GalaxyMap
 		foreach (SensorCoverageCircle circle in _snapshot!.SensorCoverage)
 		{
 			if (circle.Center.SystemId != system) continue;
-			Vector2 position = ToVector(circle.Center.Position);
-			double x = ((double)position.X - _systemCamera.X) * _systemZoom;
-			double y = ((double)position.Y - _systemCamera.Y) * _systemZoom;
+			var (x, y) = SystemScreenOffset(circle.Center.Position);
 			double radius = (double)circle.RadiusUnits * _systemZoom;
 			double nearX = Math.Max(0, Math.Abs(x) - halfSize.X);
 			double nearY = Math.Max(0, Math.Abs(y) - halfSize.Y);

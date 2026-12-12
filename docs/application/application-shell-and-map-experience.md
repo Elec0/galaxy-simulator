@@ -333,6 +333,12 @@ a renderer concern. The application must preserve authoritative coordinate
 ordering and direction when transforming them, but it does not expose a
 physical distance unit merely because it offers zoom.
 
+The system map keeps fractional camera coordinates throughout the supported
+`±2^50` system-local envelope. Markers, hit testing, and sensor coverage use
+camera-relative offsets before conversion to screen coordinates. Mouse and
+reticle pointing resolve through the same inverse transform and round once to
+the whole system-local position used by the action.
+
 ### TASK-130 controller pointing
 
 The system map uses a centered reticle for controller pointing. Panning the
@@ -340,14 +346,13 @@ camera under one fixed marker lets players reach points beyond the current view
 with the same stick gesture. Pointing uses the existing map camera and resolves
 the reticle through the same transform as a mouse position. The coordinate
 shown during pointing and the coordinate captured by the action are the same
-rounded, whole system-local position. Pointing inherits the visual map's
-floating-point camera precision at large coordinates.
+rounded, whole system-local position.
 
 | Control | Action while pointing |
 | --- | --- |
 | Left stick | Pan the system map under the reticle. |
 | Right stick up or down | Zoom in or out around the reticle. |
-| D-pad | Nudge the point in single system-local units within camera precision. |
+| D-pad | Nudge the displayed point by one system-local unit. |
 | A | Choose the point for the active action. |
 | B | Exit pointing and return focus to the action's entry control when available. |
 | Menu | Open the main menu through the existing fallback. |
@@ -374,7 +379,10 @@ controller entity inspection and entity commands.
 Verify controller panning and zoom before choosing a point. Check that both
 Move queue choices preserve their selection semantics and that marking a
 deployment position updates its draft before confirmation. Exercise cancel,
-focus restoration, context loss, and Menu access. Physical controller and
+focus restoration, context loss, and Menu access. At the coordinate limits,
+verify that each D-pad press changes its axis by one unit and that
+cursor-centered zoom preserves the mouse position used by Move and deployment.
+Physical controller and
 desktop accessibility qualification is tracked in [TASK-131](../task-list.md#task-131).
 
 ## Selection, inspection, and state loss

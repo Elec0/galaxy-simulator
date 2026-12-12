@@ -39,9 +39,9 @@ public partial class GalaxyMap : Control
 	private GamePresentationWorldSnapshot? _snapshot;
 	private SystemId? _systemContext;
 	private Vector2 _galaxyCamera;
-	private Vector2 _systemCamera;
+	private (decimal X, decimal Y) _systemCamera;
 	private float _galaxyZoom = 1.0f;
-	private float _systemZoom = 1.0f;
+	private double _systemZoom = 1.0;
 	private bool _isPanning;
 	private bool _showObservationOverlay;
 	private bool _showSensorCoverageOverlay;
@@ -88,7 +88,8 @@ public partial class GalaxyMap : Control
 	internal void NudgePointingReticle(Vector2 direction)
 	{
 		if (PointingPosition is not { } point) return;
-		_systemCamera = ToVector(point.Position) + direction;
+		_systemCamera = (point.Position.X.Units + (decimal)direction.X,
+			-(decimal)point.Position.Y.Units + (decimal)direction.Y);
 		QueueRedraw();
 	}
 
@@ -247,8 +248,8 @@ public partial class GalaxyMap : Control
 			_systemCamera = FocusedInspectionId is { } identity
 				&& TryGetInspectionPosition(identity, out SystemPosition? location)
 				&& location is { } position && position.SystemId == _systemContext
-				? ToVector(position.Position)
-				: Vector2.Zero;
+				? (position.Position.X.Units, -(decimal)position.Position.Y.Units)
+				: default;
 		}
 
 		QueueRedraw();
@@ -716,6 +717,7 @@ public partial class GalaxyMap : Control
 	private SpatialPosition SystemPositionAt(Vector2 pointer) => SystemMapCoordinateTransform.ScreenToSystemPosition(
 		pointer.X, pointer.Y, Size.X, Size.Y, _systemCamera.X, _systemCamera.Y, _systemZoom);
 
+	/// <summary>Applies screen-space motion in the active camera's coordinate scale.</summary>
 	private void PanBy(Vector2 screenDelta)
 	{
 		if (_scale == MapScale.Galaxy)
@@ -724,12 +726,14 @@ public partial class GalaxyMap : Control
 		}
 		else
 		{
-			_systemCamera -= screenDelta / _systemZoom;
+			_systemCamera.X -= (decimal)(screenDelta.X / _systemZoom);
+			_systemCamera.Y -= (decimal)(screenDelta.Y / _systemZoom);
 		}
 
 		QueueRedraw();
 	}
 
+	/// <summary>Keeps the unrounded position under the pointer fixed as zoom changes.</summary>
 	private void ZoomAt(Vector2 pointer, float factor)
 	{
 		if (_scale == MapScale.Galaxy)
@@ -740,9 +744,11 @@ public partial class GalaxyMap : Control
 		}
 		else
 		{
-			Vector2 worldBefore = FromSystemView(pointer);
-			_systemZoom = Mathf.Clamp(_systemZoom * factor, MinimumZoom, MaximumZoom);
-			_systemCamera = worldBefore - ((pointer - (Size / 2)) / _systemZoom);
+			var (oldX, oldY) = SystemMapCoordinateTransform.ScreenToMapOffset(pointer.X, pointer.Y, Size.X, Size.Y, _systemZoom);
+			_systemZoom = Math.Clamp(_systemZoom * factor, MinimumZoom, MaximumZoom);
+			var (newX, newY) = SystemMapCoordinateTransform.ScreenToMapOffset(pointer.X, pointer.Y, Size.X, Size.Y, _systemZoom);
+			_systemCamera.X += oldX - newX;
+			_systemCamera.Y += oldY - newY;
 		}
 
 		QueueRedraw();
@@ -756,11 +762,14 @@ public partial class GalaxyMap : Control
 
 	private Vector2 FromGalaxyView(Vector2 position) => _galaxyCamera + ((position - (Size / 2)) / _galaxyZoom);
 
-	private Vector2 ToSystemView(SpatialPosition position) => (Size / 2) + ((ToVector(position) - _systemCamera) * _systemZoom);
+	private Vector2 ToSystemView(SpatialPosition position)
+	{
+		var (x, y) = SystemScreenOffset(position);
+		return new((float)(Size.X / 2d + x), (float)(Size.Y / 2d + y));
+	}
 
-	private Vector2 FromSystemView(Vector2 position) => _systemCamera + ((position - (Size / 2)) / _systemZoom);
-
-	private static Vector2 ToVector(SpatialPosition position) => new((float)position.X.Units, -(float)position.Y.Units);
+	private (double X, double Y) SystemScreenOffset(SpatialPosition position) =>
+		SystemMapCoordinateTransform.SystemToScreenOffset(position, _systemCamera.X, _systemCamera.Y, _systemZoom);
 
 	private static Vector2 ToGodotVector(System.Numerics.Vector2 vector) => new(vector.X, vector.Y);
 
