@@ -1,4 +1,5 @@
 # Run against a copied project with an isolated user directory. Pass -- --built-in to use Minimal New Game.
+# Pass -- --built-in --controller-pointing to exercise the controller reticle path.
 extends SceneTree
 
 const HEADER = "Interface/Header/Content/ViewControls/"
@@ -49,6 +50,17 @@ func press_joy(button: JoyButton):
     root.push_input(event)
     event = event.duplicate()
     event.pressed = false
+    root.push_input(event)
+    await settle()
+
+func hold_axis(axis: JoyAxis, value: float):
+    var event := InputEventJoypadMotion.new()
+    event.axis = axis
+    event.axis_value = value
+    root.push_input(event)
+    await create_timer(0.2).timeout
+    event = event.duplicate()
+    event.axis_value = 0.0
     root.push_input(event)
     await settle()
 
@@ -215,6 +227,93 @@ func verify_builtin_advanced_satellite() -> bool:
         and find_record(tree.get_root(), "Advanced Satellite,", "current") == null,
         "The built-in Advanced Satellite must round trip as a fresh cargo instance")
 
+func verify_pointing_interruptions(move: Button, move_placement: OptionButton) -> bool:
+    if not select_option(move_placement, "Replace"): return false
+    move.grab_focus()
+    await press_joy(JOY_BUTTON_A)
+    await press_joy(JOY_BUTTON_START)
+    var menu: Window = main.get_node("SessionMenu")
+    if not check(menu.visible, "Menu must open while pointing"): return false
+    menu.find_child("Resume", true, false).emit_signal("pressed")
+    await settle()
+    if not check(root.gui_get_focus_owner() == move, "Resuming must restore focus to Move"): return false
+    await press_joy(JOY_BUTTON_A)
+    if not check(status.text.contains("QUEUE 1"), "First A after resuming must enter pointing without replacing the queue"): return false
+
+    root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+    await settle()
+    var exit_session: Window = main.get_node("ExitSession")
+    if not check(exit_session.visible, "A desktop close request must prompt while pointing"): return false
+    exit_session.get_node("Content/Cancel").emit_signal("pressed")
+    await settle()
+    if not check(root.gui_get_focus_owner() == move, "Cancelling quit must restore focus to Move"): return false
+    await press_joy(JOY_BUTTON_A)
+    await press_joy(JOY_BUTTON_B)
+    return check(status.text.contains("QUEUE 1"), "Returning from quit and cancelling a new point must preserve the order queue")
+
+func verify_controller_pointing() -> bool:
+    var move: Button = main.get_node_or_null(HEADER + "MoveOnMap")
+    var move_placement: OptionButton = main.get_node_or_null(HEADER + "MovePlacement")
+    var choose: Button = main.find_child("ChooseDeploymentOnMap", true, false)
+    if not check(move and move_placement and choose,
+        "Move and deployment must expose native controller pointing entry controls"): return false
+
+    await inspect_record(find_record(tree.get_root(), "Ship 1,"))
+    if not check(not move.disabled and move_placement.selected == 0,
+        "System-map movement must start with Replace available for the focused ship"): return false
+    var recenter: Button = main.get_node(HEADER + "Recenter")
+    recenter.emit_signal("pressed")
+    await settle()
+    move.grab_focus()
+    await press_joy(JOY_BUTTON_A)
+    await hold_axis(JOY_AXIS_LEFT_X, 0.7)
+    if not check(not status.text.contains("ship.move accepted"),
+        "Entering and panning in pointing mode must leave the order unchanged"): return false
+    await press_joy(JOY_BUTTON_A)
+    if not check(status.text.contains("ship.move accepted") and status.text.contains("QUEUE 0"),
+        "Choosing the reticle position must submit one replace move through normal admission"): return false
+    var move_position := RegEx.create_from_string("\\(([1-9][0-9]*), 0\\)")
+    if not check(move_position.search(status.text) != null,
+        "The admitted move must target the new system-local coordinate under the panned reticle"): return false
+    if not check(root.gui_get_focus_owner() == move,
+        "Choosing a move point must restore focus to the Move control"): return false
+    if not select_option(move_placement, "Append"): return false
+    await press_joy(JOY_BUTTON_A)
+    await hold_axis(JOY_AXIS_LEFT_Y, 0.7)
+    await press_joy(JOY_BUTTON_A)
+    if not check(status.text.contains("ship.move accepted") and status.text.contains("QUEUE 1"),
+        "The same reticle must honor the Append choice"): return false
+    if not await verify_pointing_interruptions(move, move_placement): return false
+
+    await activate(begin)
+    choose.grab_focus()
+    await press_joy(JOY_BUTTON_A)
+    await press_joy(JOY_BUTTON_B)
+    if not check(root.gui_get_focus_owner() == choose and confirm.is_visible_in_tree()
+        and confirm.disabled and x_field.text.is_empty() and y_field.text.is_empty(),
+        "Cancelling reticle pointing must restore focus and keep the unmodified deployment draft"): return false
+    recenter.emit_signal("pressed")
+    await settle()
+    await press_joy(JOY_BUTTON_A)
+    await hold_axis(JOY_AXIS_RIGHT_Y, -0.75)
+    await hold_axis(JOY_AXIS_LEFT_X, 0.35)
+    await press_joy(JOY_BUTTON_A)
+    if not check(x_field.text.is_valid_int() and int(x_field.text) > 0 and y_field.text == "0" and not confirm.disabled,
+        "Panning after zoom must stage a whole system-local position to the right of the centered ship"): return false
+    if not check(status.text.contains("QUEUE 1") and not status.text.contains("sensor.deploy accepted"),
+        "Choosing a deployment point must leave the order queue unchanged until separately confirmed"): return false
+    var staged_x := int(x_field.text)
+    choose.grab_focus()
+    await press_joy(JOY_BUTTON_A)
+    await press_joy(JOY_BUTTON_DPAD_RIGHT)
+    await press_joy(JOY_BUTTON_DPAD_UP)
+    await press_joy(JOY_BUTTON_A)
+    if not check(x_field.text == str(staged_x + 1) and y_field.text == "1",
+        "Controller D-pad nudges must reach adjacent exact system coordinates at the current zoom"): return false
+    await activate(confirm)
+    return check(status.text.contains("sensor.deploy accepted") and status.text.contains("QUEUE 0"),
+        "Separate deployment confirmation must submit the controller-selected position")
+
 func verify_coordinate_draft_and_queue() -> bool:
     var map: Control = main.get_node("GalaxyMap")
     await click_map(map.get_global_rect().get_center() + Vector2(80, 45), MOUSE_BUTTON_RIGHT)
@@ -308,6 +407,11 @@ func run():
         await settle()
     if not check(pause.text == "Resume", "Pause must hold movement while verifying command order"): return
     if builtin:
+        if "--controller-pointing" in OS.get_cmdline_user_args():
+            if not await verify_controller_pointing(): return
+            print("PASS: controller reticle move, append, cancel and deployment")
+            quit(0)
+            return
         if not await verify_pointer_deploy_and_pickup("Initial System", Vector2i.ZERO, true): return
         if not await verify_builtin_advanced_satellite(): return
         print("PASS: built-in Satellite and Advanced Satellite deployment and pickup")

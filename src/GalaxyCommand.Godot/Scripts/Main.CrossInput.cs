@@ -294,6 +294,7 @@ public partial class Main
         _reconnectController.Disabled = Input.GetConnectedJoypads().Count == 0;
         if (connected || _activeController != device || _session is null) return;
         _activeController = null;
+        EndMapPointing();
         bool healthy = IsProcessing() ? CompleteSessionBoundary(pauseForLeave: true) : _session.IsHealthy;
         if (!healthy) return;
 
@@ -357,6 +358,7 @@ public partial class Main
             _activeController = null;
 
         if (_session is null || CrossSurfaceModalVisible() || _controllerDisconnectPending) return;
+        if (HandleMapPointingInput(@event)) return;
         // The placement draft consumes local cancel before Escape can open the session menu.
         if (_deployableInspector.IsPlacing && @event.IsActionPressed("ui_cancel"))
         {

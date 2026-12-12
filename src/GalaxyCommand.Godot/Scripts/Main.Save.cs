@@ -181,6 +181,7 @@ public partial class Main
 	private void BeginSaveFlow(SaveFlow flow, Control? opener = null, Action? returnToOpener = null)
 	{
 		if (_saveFlow != SaveFlow.None || !IsProcessing()) return;
+		EndMapPointing();
 
 		// Finish queued input at the current timestamp before opening a modal.
 		if (!CompleteSessionBoundary(pauseForLeave: flow != SaveFlow.Manual)) return;

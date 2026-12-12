@@ -40,6 +40,15 @@ No task is currently queued here.
 
 ## Future parking lot
 
+<a id="task-133"></a>
+
+- [ ] **TASK-133: Preserve system-map pointing precision at large coordinates**
+  - Review the shared map camera and pointer conversion against the supported
+    system-local coordinate envelope. Single-precision camera math loses
+    one-unit resolution above roughly `2^24` on either axis, which can make
+    controller fine adjustments ineffective.
+  - Context: [Controller pointing](application/application-shell-and-map-experience.md#task-130-controller-pointing) · [Coordinate scale](architecture/system-local-coordinate-scale.md#precision-bounds-and-numerical-safety)
+
 <a id="task-132"></a>
 
 - [ ] **TASK-132: Define and expose player sensor coverage for the map**
@@ -59,14 +68,6 @@ No task is currently queued here.
   - Record the desktop build, OS, assistive technology, controller, viewport,
     and results. Identify Windows VM coverage where applicable.
   - Context: [Executable acceptance matrix](application/accessibility.md#executable-acceptance-matrix)
-
-<a id="task-130"></a>
-
-- [ ] **TASK-130: Define controller pointing for system-map positions**
-  - Review how a controller player selects an arbitrary system-local map
-    coordinate and issues a position-based order. Keep an explicit distinction
-    between coordinate pointing, semantic map inspection, and order admission.
-  - Context: [Input and focus](application/accessibility.md#input-and-focus) · [Map navigation](application/application-shell-and-map-experience.md#map-hierarchy-and-camera-behavior)
 
 <a id="task-129"></a>
 
@@ -771,15 +772,27 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-130"></a>
+
+- [x] **TASK-130: Define controller pointing for system-map positions**
+  - Delivered centered-reticle pointing for controller Move orders and
+    deployable placement. The pointing mode uses the existing system-map
+    camera and order paths, including Move queue choices and separate
+    deployment confirmation.
+  - [TASK-131](#task-131) tracks physical controller and desktop accessibility
+    qualification. [TASK-133](#task-133) tracks camera precision at large
+    coordinates.
+  - Context: [Controller pointing](application/application-shell-and-map-experience.md#task-130-controller-pointing) · [Input and focus](application/accessibility.md#input-and-focus)
+
 <a id="task-107"></a>
 
 - [x] **TASK-107: Design and implement player deployment/pickup controls**
   - Delivered exact focused-ship cargo selection, map and coordinate placement
     with confirmation and cancellation, and pickup from live inspection.
     Both actions use the existing order queue and authoritative admission.
-  - Follow-ups remain TASK-094 for order-failure notifications,
-    [TASK-130](#task-130) for controller map pointing, and
-    [TASK-131](#task-131) for cross-platform accessibility qualification.
+  - [TASK-130](#task-130) delivered controller map pointing. Follow-ups remain
+    TASK-094 for order-failure notifications and [TASK-131](#task-131) for
+    cross-platform accessibility qualification.
   - Context: [Player deployable interactions](systems/sensor-deployables.md#task-107-player-interaction-review)
 
 <a id="task-077"></a>
@@ -797,8 +810,8 @@ the project-level **Near-term work** section above.
   - Integrated localized shell text, native semantic map navigation, menu
     focus, keyboard and controller remapping, accessibility settings, and
     device-local language, pacing, autosave, and reset controls.
-  - Remaining follow-ups are [TASK-130](#task-130) for controller map pointing,
-    [TASK-131](#task-131) for cross-platform accessibility qualification, and
+  - [TASK-130](#task-130) delivered controller map pointing. Follow-ups remain
+    [TASK-131](#task-131) for cross-platform accessibility qualification and
     [TASK-132](#task-132) for player sensor coverage geometry.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Presentation snapshots](architecture/presentation-snapshots.md) · [Accessibility](application/accessibility.md)
 

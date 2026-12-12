@@ -811,6 +811,18 @@ msgstr "Cancel selected orders"
 msgid "ui.map.system_navigation_hint"
 msgstr "{system} | left select | right move | Shift-right append | cancel via button | wheel zoom | middle drag pan"
 
+msgid "ui.map.move_on_map"
+msgstr "Move on map"
+
+msgid "ui.map.move_placement"
+msgstr "Move order placement"
+
+msgid "ui.map.choose_on_map"
+msgstr "Choose on map"
+
+msgid "ui.map.pointing_hint"
+msgstr "Point ({x}, {y}) | Left stick pan | Right stick zoom | D-pad fine aim | A choose | B cancel"
+
 msgid "ui.pacing.settings.title"
 msgstr "Pacing Settings"
 

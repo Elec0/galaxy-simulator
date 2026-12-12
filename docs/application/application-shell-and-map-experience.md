@@ -333,6 +333,50 @@ a renderer concern. The application must preserve authoritative coordinate
 ordering and direction when transforming them, but it does not expose a
 physical distance unit merely because it offers zoom.
 
+### TASK-130 controller pointing
+
+The system map uses a centered reticle for controller pointing. Panning the
+camera under one fixed marker lets players reach points beyond the current view
+with the same stick gesture. Pointing uses the existing map camera and resolves
+the reticle through the same transform as a mouse position. The coordinate
+shown during pointing and the coordinate captured by the action are the same
+rounded, whole system-local position. Pointing inherits the visual map's
+floating-point camera precision at large coordinates.
+
+| Control | Action while pointing |
+| --- | --- |
+| Left stick | Pan the system map under the reticle. |
+| Right stick up or down | Zoom in or out around the reticle. |
+| D-pad | Nudge the point in single system-local units within camera precision. |
+| A | Choose the point for the active action. |
+| B | Exit pointing and return focus to the action's entry control when available. |
+| Menu | Open the main menu through the existing fallback. |
+
+Enter pointing through **Move on map** on the system map or **Choose on map**
+in the deployment draft. For Move, the player chooses
+Replace or Append before entering pointing, with Replace selected initially.
+Choosing a point captures a move through the existing selection and order
+path. Replace can submit a group move, while Append uses the focused ship.
+For deployment, choosing a point updates the current draft and returns to the
+deployment controls. The existing confirmation submits the order. Both orders
+use the application input buffer and simulation admission path.
+
+During pointing, the sticks and point selection are handled by the system map.
+An A press that chooses a point acts once, even if the action then restores
+native focus. B exits pointing before the underlying surface can process the
+same cancel press. Dialogs and controller recovery take priority over pointing.
+Leaving the system or invalidating the active action clears pointing so a
+later press cannot submit against the previous context. Camera and pointing
+state belong to the client. The
+[semantic map list](accessibility.md#semantic-map-list) remains the route for
+controller entity inspection and entity commands.
+
+Verify controller panning and zoom before choosing a point. Check that both
+Move queue choices preserve their selection semantics and that marking a
+deployment position updates its draft before confirmation. Exercise cancel,
+focus restoration, context loss, and Menu access. Physical controller and
+desktop accessibility qualification is tracked in [TASK-131](../task-list.md#task-131).
+
 ## Selection, inspection, and state loss
 
 Generic entity selection is a client-owned ordered set of stable session entity

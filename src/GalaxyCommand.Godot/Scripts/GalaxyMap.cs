@@ -45,6 +45,7 @@ public partial class GalaxyMap : Control
 	private bool _isPanning;
 	private bool _showObservationOverlay;
 	private bool _placingDeployable;
+	private bool _showPointingReticle;
 	private SystemPosition? _deploymentPosition;
 	private Vector2 _lastPointerPosition;
 	private MapScale _scale = MapScale.Galaxy;
@@ -65,6 +66,27 @@ public partial class GalaxyMap : Control
 	internal IReadOnlyList<SemanticMapIdentity> SelectedInspectionIds => _selectedInspectionIds.ToArray();
 
 	internal SystemId? ActiveSystemId => _scale == MapScale.System ? _systemContext : null;
+
+	internal SystemPosition? PointingPosition => ActiveSystemId is { } system && Size.X > 0 && Size.Y > 0
+		? new SystemPosition(system, SystemPositionAt(Size / 2)) : null;
+
+	internal void ShowPointingReticle(bool visible)
+	{
+		_showPointingReticle = visible;
+		QueueRedraw();
+	}
+
+	internal void PanPointingReticle(Vector2 screenDelta) => PanBy(-screenDelta);
+
+	internal void ZoomPointingReticle(float factor) => ZoomAt(Size / 2, factor);
+
+	/// <summary>Nudges from the displayed whole coordinate so ties in the camera transform cannot skip a unit.</summary>
+	internal void NudgePointingReticle(Vector2 direction)
+	{
+		if (PointingPosition is not { } point) return;
+		_systemCamera = ToVector(point.Position) + direction;
+		QueueRedraw();
+	}
 
 	/// <summary>Shows the current local draft point and routes left clicks to placement while the draft is active.</summary>
 	internal void SetDeploymentPlacement(bool active, SystemPosition? position)
@@ -333,7 +355,20 @@ public partial class GalaxyMap : Control
 		else
 		{
 			DrawSystem();
+			if (_showPointingReticle) DrawPointingReticle();
 		}
+	}
+
+	private void DrawPointingReticle()
+	{
+		Vector2 center = Size / 2;
+		Vector2 x = new(13, 0);
+		Vector2 y = new(0, 13);
+		DrawCircle(center, 9, _mapBackground);
+		DrawLine(center - x, center + x, _mapBackground, 5, true);
+		DrawLine(center - y, center + y, _mapBackground, 5, true);
+		DrawLine(center - x, center + x, _mapFocus, 2, true);
+		DrawLine(center - y, center + y, _mapFocus, 2, true);
 	}
 
 	/// <summary>Draws public static topology; the native header owns navigation text and its layout.</summary>

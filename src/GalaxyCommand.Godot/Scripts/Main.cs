@@ -111,6 +111,7 @@ public partial class Main : Node
 		_pacingPresets = GetNode<Container>(
 			"Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Presets");
 		ConfigurePacingControls();
+		ConfigureMapPointing();
 		LocalizeSessionHeader();
 		_map.SelectionChanged += OnSelectionChanged;
 		_map.ViewChanged += OnMapViewChanged;
@@ -133,6 +134,7 @@ public partial class Main : Node
 
 	public override void _Process(double delta)
 	{
+		AdvanceMapPointing((float)delta);
 		if (CompleteSessionBoundary(TimeSpan.FromSeconds(delta)))
 			TryAutosaveAtCompletedBoundary();
 	}
@@ -355,6 +357,7 @@ public partial class Main : Node
 		GetNode<Label>("Interface/Header/Content/Title").Text = UiLocalization.Text("ui.home.title");
 		GetNode<Button>("Interface/Header/Content/ViewControls/Galaxy").Text = UiLocalization.Text("ui.map.open_galaxy");
 		GetNode<Button>("Interface/Header/Content/ViewControls/Recenter").Text = UiLocalization.Text("ui.map.recenter");
+		LocalizeMapPointing();
 		GetNode<Button>("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Slower").Text = UiLocalization.Text("ui.pacing.slower");
 		GetNode<Button>("Interface/StatusPanel/Scroll/Margin/Content/PacingControls/Faster").Text = UiLocalization.Text("ui.pacing.faster");
 		for (int i = 0; i < _pacingPresets.GetChildCount(); i++)
@@ -413,7 +416,7 @@ public partial class Main : Node
 		string facts = _factHistoryTruncated ? UiLocalization.Text("ui.session.fact_gap")
 			: UiLocalization.Text("ui.session.fact_count", ("count", _recentFacts.Count));
 		_view.Text = _map.ViewDescription;
-		_navigationHint.Text = _map.NavigationHint;
+		RefreshMapPointing();
 
 		_status.Text = UiLocalization.Text("ui.session.status",
 			("time", FormatTime(snapshot.Time)), ("view", _map.ViewDescription), ("ships", snapshot.Ships.Count),

@@ -58,6 +58,12 @@ layout_mode = 2
 [node name="Recenter" type="Button" parent="Interface/Header/Content/ViewControls"]
 layout_mode = 2
 
+[node name="MovePlacement" type="OptionButton" parent="Interface/Header/Content/ViewControls"]
+layout_mode = 2
+
+[node name="MoveOnMap" type="Button" parent="Interface/Header/Content/ViewControls"]
+layout_mode = 2
+
 [node name="SaveGame" type="Button" parent="Interface/Header/Content/ViewControls"]
 layout_mode = 2
 

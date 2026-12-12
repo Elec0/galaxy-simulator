@@ -580,9 +580,9 @@ The [Godot smoke check](../../tests/GalaxyCommand.Godot.Smoke/DeployableControls
 covers pointer and keyboard deployment, controller focus and activation,
 pickup, range and queue behavior, and draft cancellation and invalidation.
 It exercises the normal input path in the built-in game and development
-preview and checks the resulting cargo and observed deployables. Controller
-map pointing remains TASK-130, and TASK-131 owns desktop accessibility
-qualification.
+preview and checks the resulting cargo and observed deployables.
+[TASK-130](../task-list.md#task-130) added controller map pointing for placement.
+[TASK-131](../task-list.md#task-131) owns desktop accessibility qualification.
 
 ## Deferred work
 

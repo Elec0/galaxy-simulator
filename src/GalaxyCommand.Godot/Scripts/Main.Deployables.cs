@@ -54,6 +54,8 @@ public partial class Main
         _deploymentX = AddDeploymentCoordinate("DeploymentX", "ui.deployable.x");
         _deploymentY = AddDeploymentCoordinate("DeploymentY", "ui.deployable.y");
         _deploymentPoint = AddCargoLabel(_deploymentDraft, "ui.deployable.choose_position");
+        _chooseDeploymentOnMap = AddDeployableButton(_deploymentDraft, "ChooseDeploymentOnMap",
+            "ui.map.choose_on_map", () => BeginMapPointing(_chooseDeploymentOnMap, placingDeployable: true));
         _confirmDeployment = AddDeployableButton(_deploymentDraft, "ConfirmDeployment", "ui.deployable.confirm", ConfirmDeployment);
         _cancelDeployment = AddDeployableButton(_deploymentDraft, "CancelDeployment", "ui.deployable.cancel", CancelDeployment);
         _deployableStatus = new Label
@@ -135,7 +137,8 @@ public partial class Main
         string status = _deployableStatusKey is { } key ? UiLocalization.Text(key) : "";
         _deployableStatus.Visible = status.Length > 0;
         if (_deployableStatus.Text != status) _deployableStatus.Text = status;
-        if ((focus == _deploymentX || focus == _deploymentY || focus == _confirmDeployment || focus == _cancelDeployment
+        if ((focus == _deploymentX || focus == _deploymentY || focus == _chooseDeploymentOnMap
+            || focus == _confirmDeployment || focus == _cancelDeployment
             || focus == _pickupDeployable || focus == _beginDeployment || focus == _deployableItems || focus == _deployableOrderPlacement)
             && !CanRestoreFocus(focus))
         {
