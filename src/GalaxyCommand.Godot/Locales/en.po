@@ -1234,6 +1234,15 @@ msgstr "Highlights current, stale, and confirmed-missing station and sensor obse
 msgid "ui.map.overlay.legend"
 msgstr "Current: solid ring. Stale: broken ring. Confirmed missing: cross."
 
+msgid "ui.map.coverage.toggle"
+msgstr "Sensor coverage"
+
+msgid "ui.map.coverage.description"
+msgstr "Shows the area your current sensors cover in this system."
+
+msgid "ui.map.coverage.summary"
+msgstr "Coverage sources in this system ({count})"
+
 msgid "ui.activity.open"
 msgstr "Activity"
 

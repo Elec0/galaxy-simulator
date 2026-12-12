@@ -53,8 +53,28 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         return new PlayerCoverageBoundary(CurrentTime, sources.ToArray());
     }
 
+    /// <summary>Projects the same owned sources into map circles, using the positions published with map markers.</summary>
+    internal (ShipSensorCoverageSnapshot Ships, IReadOnlyList<SensorCoverageCircle> Circles) CapturePresentationCoverage(
+        GameSnapshot world, PrincipalId observer)
+    {
+        var stationary = CaptureOwnedStationarySensorSources(observer);
+        var localShips = world.Ships
+            .Where(ship => ship.PrincipalId == observer && ship.Position is not null)
+            .Select(ship => (ship.EntityId, Position: ship.Position!.Value, RadiusUnits: _sensorRadii[ship.DesignId]));
+        // Published positions align the circles with map markers. Observation still uses exact spatial queries.
+        IReadOnlyList<SensorCoverageCircle> circles = GameSnapshotCollection.Copy(localShips.Concat(stationary)
+            .Where(source => source.RadiusUnits > 0)
+            .OrderBy(source => source.EntityId.Value)
+            .Select(source => new SensorCoverageCircle(source.Position, source.RadiusUnits)));
+        return (CaptureShipCoverage(observer, stationary), circles);
+    }
+
+    internal ShipSensorCoverageSnapshot CaptureShipCoverage(PrincipalId observer) =>
+        CaptureShipCoverage(observer, CaptureOwnedStationarySensorSources(observer));
+
     /// <summary>Captures ship coverage from one complete roster, exact geometry and committed stationary sources.</summary>
-    internal ShipSensorCoverageSnapshot CaptureShipCoverage(PrincipalId observer)
+    private ShipSensorCoverageSnapshot CaptureShipCoverage(PrincipalId observer,
+        (EntityId EntityId, SystemPosition Position, ulong RadiusUnits)[] stationary)
     {
         InteractionSpatialReadView view = _movement.CaptureInteractionReadView(CurrentTime);
         ShipSensorCoverageInput[] inputs = view.Participants.Select(participant =>
@@ -65,11 +85,6 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }).ToArray();
         ShipSensorCoverageSnapshot ships = ShipSensorCoverage.Evaluate(view, observer, inputs,
             InteractionPreparationStrategy.BoundingBoxHierarchy(8), 128);
-        var stationary = CaptureSensorObservation().Sources
-            .Where(source => source.PrincipalId == observer).Select(source => (source.EntityId, source.Position, source.RadiusUnits))
-            .Concat(CaptureStationSources().Where(source => source.PrincipalId == observer)
-                .Select(source => (source.EntityId, source.Position, source.RadiusUnits)))
-            .OrderBy(source => source.EntityId.Value).ToArray();
         if (stationary.Length == 0) return ships;
         PreparedInteractionProximityScope scope = InteractionProximityQuery.Prepare(view).PrepareScope(
             inputs.Select(input => input.ShipId), InteractionPreparationStrategy.BoundingBoxHierarchy(8));
@@ -83,6 +98,13 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             VisibleShipIds = Array.AsReadOnly(covered.Union(ships.OwnedShipIds).OrderBy(id => id.Value).ToArray()),
         };
     }
+
+    private (EntityId EntityId, SystemPosition Position, ulong RadiusUnits)[] CaptureOwnedStationarySensorSources(PrincipalId observer) =>
+        CaptureSensorObservation().Sources
+            .Where(source => source.PrincipalId == observer).Select(source => (source.EntityId, source.Position, source.RadiusUnits))
+            .Concat(CaptureStationSources().Where(source => source.PrincipalId == observer)
+                .Select(source => (source.EntityId, source.Position, source.RadiusUnits)))
+            .OrderBy(source => source.EntityId.Value).ToArray();
 
     /// <summary>Reads owned ship capability and exact geometry for pure persistent-target crossing forecasts.</summary>
     internal SimulationTime? FindNextObservationBoundary(IEnumerable<SystemPosition> positions, SimulationTime through)

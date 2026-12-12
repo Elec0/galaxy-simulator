@@ -35,7 +35,6 @@ public partial class Main
     {
         _cargoInspector = new(_playerPrincipalId, _player);
         var panel = GetNode<PanelContainer>("Interface/CargoPanel");
-        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color("0d1e2b") });
         panel.AccessibilityRegion = true;
         var margin = new MarginContainer();
         foreach (string side in new[] { "left", "top", "right", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 12);

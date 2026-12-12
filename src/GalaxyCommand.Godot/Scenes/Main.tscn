@@ -4,6 +4,9 @@
 [ext_resource type="Script" uid="uid://drjyt0ib7eg1r" path="res://Scripts/GalaxyMap.cs" id="2_map"]
 [ext_resource type="PackedScene" path="res://Scenes/Home.tscn" id="3_home"]
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_MapSidebar"]
+bg_color = Color(0.0509804, 0.117647, 0.168627, 1)
+
 [node name="Main" type="Node" unique_id=1130473962]
 script = ExtResource("1_main")
 
@@ -175,5 +178,6 @@ offset_right = -16.0
 offset_bottom = -16.0
 grow_horizontal = 0
 grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_MapSidebar")
 
 [node name="Home" parent="." instance=ExtResource("3_home")]

@@ -67,6 +67,12 @@ func run():
         "The map must expose a native observation overlay toggle and legend"): return
     if not check(not toggle.button_pressed and not legend.visible,
         "The overlay must be opt-in"): return
+    var coverage = panel.find_child("SensorCoverageOverlay", true, false)
+    var coverage_summary = panel.find_child("SensorCoverageSummary", true, false)
+    if not check(coverage is CheckButton and coverage_summary is Label,
+        "The map must expose a native sensor coverage toggle and summary"): return
+    if not check(coverage.button_pressed and not coverage_summary.visible,
+        "Sensor coverage must default to enabled and show its summary only in system view"): return
 
     var tree = panel.find_child("MapRecords", true, false)
     var station = find_station(tree.get_root())
@@ -81,6 +87,9 @@ func run():
     var inspection = inspector.text
     if not check(inspection.contains("Aster Relay") and not view.text.to_lower().contains("galaxy"),
         "Selecting the station must open its system and inspector"): return
+    if not check(coverage.button_pressed and coverage_summary.is_visible_in_tree()
+        and coverage_summary.text == "Coverage sources in this system (1)",
+        "Entering a system must show its player sensor coverage by default"): return
 
     await activate(toggle)
     if not check(toggle.button_pressed and legend.is_visible_in_tree()
@@ -90,16 +99,33 @@ func run():
         and inspector.text == inspection and status.text == before,
         "Toggling the overlay must preserve focus, selection, and paused simulation state"): return
 
+    await activate(coverage)
+    if not check(not coverage.button_pressed and not coverage_summary.visible and legend.visible,
+        "Keyboard activation must turn off sensor coverage independently"): return
+    await activate(coverage)
+    if not check(coverage.button_pressed and coverage_summary.is_visible_in_tree()
+        and coverage_summary.text == "Coverage sources in this system (1)",
+        "Keyboard activation must report the preview system's player sensor source"): return
+    if not check(root.gui_get_focus_owner() == coverage and tree.get_selected() == station
+        and inspector.text == inspection and status.text == before and toggle.button_pressed,
+        "Sensor coverage must preserve focus, selection, observation cues, and paused simulation state"): return
+
     main.get_node(HEADER + "ViewControls/Galaxy").emit_signal("pressed")
     await settle()
     if not check(toggle.button_pressed and not legend.visible, "Galaxy view must keep the local choice and hide the system overlay"): return
+    if not check(coverage.button_pressed and not coverage_summary.visible,
+        "Galaxy view must keep the local choice and hide system sensor coverage"): return
     tree.deselect_all()
     station.select(0)
     tree.emit_signal("item_selected")
     await settle()
     if not check(legend.visible, "Returning to a system must restore the overlay"): return
+    if not check(coverage_summary.visible, "Returning to a system must restore sensor coverage"): return
+    await activate(coverage)
+    if not check(not coverage.button_pressed and not coverage_summary.visible and legend.visible,
+        "Turning off sensor coverage must keep the independent observation overlay"): return
     await activate(toggle)
     if not check(not toggle.button_pressed and not legend.visible and inspector.text.contains("current"),
         "Turning off the overlay must keep baseline observation inspection"): return
-    print("PASS: opt-in system observation overlay, keyboard toggle, map navigation, and unchanged gameplay")
+    print("PASS: default sensor coverage, opt-in observation cues, keyboard toggles, map navigation, and unchanged gameplay")
     quit(0)

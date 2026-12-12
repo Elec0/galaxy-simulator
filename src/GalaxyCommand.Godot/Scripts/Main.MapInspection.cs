@@ -10,6 +10,8 @@ public partial class Main
     private Label _mapAnnouncement = null!;
     private CheckButton _observationOverlay = null!;
     private Label _observationOverlayLegend = null!;
+    private CheckButton _sensorCoverageOverlay = null!;
+    private Label _sensorCoverageSummary = null!;
     private bool _updatingMapTree;
     private bool _inspectionUnavailable;
     private SystemId? _mapNavigationFocus;
@@ -52,7 +54,23 @@ public partial class Main
             Visible = false,
         };
         content.AddChild(_observationOverlayLegend);
-        LocalizeObservationOverlay();
+
+        _sensorCoverageOverlay = new CheckButton { Name = "SensorCoverageOverlay", ButtonPressed = true };
+        _map.SetSensorCoverageOverlay(_sensorCoverageOverlay.ButtonPressed);
+        _sensorCoverageOverlay.Toggled += enabled =>
+        {
+            _map.SetSensorCoverageOverlay(enabled);
+            RefreshSensorCoverageSummary();
+        };
+        content.AddChild(_sensorCoverageOverlay);
+        _sensorCoverageSummary = new Label
+        {
+            Name = "SensorCoverageSummary",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Visible = false,
+        };
+        content.AddChild(_sensorCoverageSummary);
+        LocalizeMapOverlays();
 
         _mapAnnouncement = new Label
         {
@@ -65,15 +83,26 @@ public partial class Main
             GD.PrintErr("The platform accessibility bridge is unavailable for the semantic map.");
     }
 
-    private void LocalizeObservationOverlay()
+    private void LocalizeMapOverlays()
     {
         _observationOverlay.Text = UiLocalization.Text("ui.map.overlay.observations");
         _observationOverlay.AccessibilityDescription = UiLocalization.Text("ui.map.overlay.description");
         _observationOverlayLegend.Text = UiLocalization.Text("ui.map.overlay.legend");
+        _sensorCoverageOverlay.Text = UiLocalization.Text("ui.map.coverage.toggle");
+        _sensorCoverageOverlay.AccessibilityDescription = UiLocalization.Text("ui.map.coverage.description");
+        RefreshSensorCoverageSummary();
     }
 
     private void RefreshObservationOverlayLegend() =>
         _observationOverlayLegend.Visible = _observationOverlay.ButtonPressed && _map.ActiveSystemId is not null;
+
+    /// <summary>Reports the same system-local source count that the enabled canvas consumes.</summary>
+    private void RefreshSensorCoverageSummary()
+    {
+        _sensorCoverageSummary.Visible = _sensorCoverageOverlay.ButtonPressed && _map.ActiveSystemId is not null;
+        if (_sensorCoverageSummary.Visible)
+            _sensorCoverageSummary.Text = UiLocalization.Text("ui.map.coverage.summary", ("count", _map.ActiveSensorCoverageCount));
+    }
 
     /// <summary>Routes native keyboard, controller, and pointer selection through the same local map focus.</summary>
     private void InspectMapTreeItem()
@@ -98,6 +127,7 @@ public partial class Main
         var records = groups.SelectMany(group => group.Records).ToDictionary(record => record.Identity);
         SystemId? system = _map.ActiveSystemId;
         RefreshObservationOverlayLegend();
+        RefreshSensorCoverageSummary();
         SemanticMapIdentity? focus = _map.FocusedInspectionId;
         bool lost = _lastInspectedRecord is { } prior && !records.ContainsKey(prior.Identity);
         if (focus is not null || system != _lastInspectedSystem) _inspectionUnavailable = false;

@@ -86,6 +86,55 @@ public sealed class DeployableObservationTests
     }
 
     [Fact]
+    public void PresentationIncludesOnlyCurrentPlayerSensorCircles()
+    {
+        using GameSession session = Create(otherX: 5000);
+        EntityId foreign = Deploy(session, 2, 2, 5000);
+        EntityId owned = Deploy(session, 1, 1, 2500);
+        GamePresentationWorldSnapshot world = Present(session).World;
+        SensorCoverageCircle ship = new(GameSessionTestFixture.Position(0, 0), 10_000);
+        SensorCoverageCircle satellite = new(GameSessionTestFixture.Position(2500, 0), 30_000);
+        Assert.Contains(world.Deployables, observation => observation.View.EntityId == foreign);
+        Assert.Equal([ship, satellite], world.SensorCoverage);
+
+        using GameSession restored = Assert.IsType<GameSession>(GameSession.RestoreCheckpoint(session.CaptureCheckpoint().Value!).Value);
+        Assert.Equal(world.SensorCoverage, Present(restored).World.SensorCoverage);
+        session.RemoveEntity(new EntityRemovalRequest(owned, EntityRemovalReason.Destroyed, EntityCargoDisposition.DiscardCargo));
+        MovePlayer(session, -40_000);
+        GamePresentationWorldSnapshot moved = Present(session).World;
+        Assert.Equal(satellite, world.SensorCoverage[1]);
+        Assert.Equal(new SensorCoverageCircle(GameSessionTestFixture.Position(-40_000, 0), 10_000),
+            Assert.Single(moved.SensorCoverage));
+        Assert.Contains(moved.Deployables, observation => observation.View.EntityId == foreign
+            && observation.State == SensorObservationState.Stale);
+    }
+
+    [Theory]
+    [InlineData(0UL)]
+    [InlineData(10_000UL)]
+    public void ShipCoverageRequiresPositiveRadiusAndLocalPosition(ulong radius)
+    {
+        using GameSession session = Create(playerRadius: radius, secondSystem: true);
+        Assert.Equal(radius == 0 ? 0 : 1, Present(session).World.SensorCoverage.Count);
+
+        ShipId player = new(1);
+        SystemId destination = new(2);
+        Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(GameSessionTestFixture.Player,
+            new MoveShipCommand(player, new NavigationDestination.System(destination), OrderPlacement.ReplaceAll)).Result.Status);
+        GamePresentationWorldSnapshot transit = Present(session).World;
+        Assert.Null(Assert.Single(transit.Ships).Position);
+        Assert.Empty(transit.SensorCoverage);
+
+        GameSessionTestFixture.AdvanceUntilOrderTerminal(session);
+        GamePresentationWorldSnapshot arrived = Present(session).World;
+        if (radius > 0)
+            Assert.Equal(new SensorCoverageCircle(new SystemPosition(destination, GameSessionTestFixture.Position(0, 0).Position), radius),
+                Assert.Single(arrived.SensorCoverage));
+        else
+            Assert.Empty(arrived.SensorCoverage);
+    }
+
+    [Fact]
     public void SatelliteCoverageDisclosesExternalMotionAtCommitOnly()
     {
         using GameSession session = Create();

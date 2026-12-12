@@ -110,6 +110,9 @@ public sealed record GamePresentationRequest
     }
 }
 
+/// <summary>A player sensor's system-local map area centered at its published position.</summary>
+public readonly record struct SensorCoverageCircle(SystemPosition Center, ulong RadiusUnits);
+
 /// <summary>
 /// Immutable presentation-safe world state with authoritative relationship
 /// diagnostics intentionally excluded.
@@ -119,7 +122,8 @@ public sealed record GamePresentationWorldSnapshot
     internal GamePresentationWorldSnapshot(GameSnapshot world, IReadOnlyList<GameObservedShipSnapshot> ships,
         IReadOnlyList<ObservedSensorDeployableSnapshot> deployables,
         IReadOnlyList<CargoObjectView> cargoObjects,
-        IReadOnlyList<CargoCollectionProgressView> cargoCollectionProgress)
+        IReadOnlyList<CargoCollectionProgressView> cargoCollectionProgress,
+        IReadOnlyList<SensorCoverageCircle> sensorCoverage)
     {
         ArgumentNullException.ThrowIfNull(world);
         Time = world.Time;
@@ -130,6 +134,7 @@ public sealed record GamePresentationWorldSnapshot
         Deployables = deployables;
         CargoObjects = GameSnapshotCollection.Copy(cargoObjects);
         CargoCollectionProgress = GameSnapshotCollection.Copy(cargoCollectionProgress);
+        SensorCoverage = sensorCoverage;
     }
 
     public SimulationTime Time { get; }
@@ -147,6 +152,9 @@ public sealed record GamePresentationWorldSnapshot
     public IReadOnlyList<CargoObjectView> CargoObjects { get; }
 
     public IReadOnlyList<CargoCollectionProgressView> CargoCollectionProgress { get; }
+
+    /// <summary>Current player-owned, positive-radius sensor areas for map presentation.</summary>
+    public IReadOnlyList<SensorCoverageCircle> SensorCoverage { get; }
 
     public IReadOnlyList<ObservedStationSnapshot> Stations { get; internal init; } = [];
 }
@@ -295,6 +303,7 @@ internal static class GamePresentationSnapshotFactory
         GamePresentationRequest request,
         GameFactReadResult facts,
         ShipSensorCoverageSnapshot coverage,
+        IReadOnlyList<SensorCoverageCircle> sensorCoverage,
         IReadOnlyList<ObservedSensorDeployableSnapshot>? deployables = null,
         IReadOnlyList<CargoObjectView>? cargoObjects = null,
         IReadOnlyList<CargoCollectionProgressView>? cargoCollectionProgress = null,
@@ -345,7 +354,7 @@ internal static class GamePresentationSnapshotFactory
             : request.FactCursor;
 
         var observedWorld = new GamePresentationWorldSnapshot(world, ships, deployables ?? Array.Empty<ObservedSensorDeployableSnapshot>(),
-            cargoObjects ?? Array.Empty<CargoObjectView>(), cargoCollectionProgress ?? Array.Empty<CargoCollectionProgressView>())
+            cargoObjects ?? Array.Empty<CargoObjectView>(), cargoCollectionProgress ?? Array.Empty<CargoCollectionProgressView>(), sensorCoverage)
         { Stations = GameSnapshotCollection.Copy(stations ?? []) };
         return new GamePresentationSnapshot(
             observedWorld,

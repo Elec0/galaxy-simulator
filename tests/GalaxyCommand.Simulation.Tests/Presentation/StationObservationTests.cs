@@ -27,6 +27,7 @@ public sealed class StationObservationTests
         Assert.Equal(StationPhase.Site, owned.View.Phase);
         Assert.Equal("Observed Station", owned.View.Name);
         Assert.Empty(session.CaptureStationObservation().Sources);
+        Assert.Equal(100UL, Assert.Single(Presentation(session).World.SensorCoverage).RadiusUnits);
     }
 
     [Fact]
@@ -136,12 +137,16 @@ public sealed class StationObservationTests
         Assert.Equal(600UL, Assert.Single(session.CaptureStationObservation().Sources).RadiusUnits);
         MovePlayer(session, 1_000);
         Assert.Contains(Presentation(session).World.Ships, ship => ship.Id == new ShipId(2));
+        Assert.Contains(new SensorCoverageCircle(GameSessionTestFixture.Position(0, 0), 600),
+            Presentation(session).World.SensorCoverage);
 
         StationSnapshot station = Assert.Single(session.CaptureSnapshot().Stations);
         Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(GameSessionTestFixture.Player,
             new SetStationModuleEnabledCommand(station.PrincipalId, station.Id, station.Revision, module.Id, false)).Result.Status);
         Assert.Equal(300UL, Assert.Single(session.CaptureStationObservation().Sources).RadiusUnits);
         Assert.DoesNotContain(Presentation(session).World.Ships, ship => ship.Id == new ShipId(2));
+        Assert.Equal([new SensorCoverageCircle(GameSessionTestFixture.Position(1_000, 0), 100),
+            new SensorCoverageCircle(station.Position, 300)], Presentation(session).World.SensorCoverage);
         StationModuleExteriorSnapshot visible = Assert.Single(Assert.Single(Presentation(session).World.Stations).View.Modules);
         Assert.Equal(module.Id, visible.Handle);
         Assert.Equal(SensorModuleKey, visible.DefinitionKey);
@@ -158,7 +163,10 @@ public sealed class StationObservationTests
         session.AdvanceTo(new(5_000));
         StationModuleSnapshot module = BuildSensorModule(session, other: true);
         MovePlayer(session, 950);
-        Assert.True(Assert.Single(Assert.Single(Presentation(session).World.Stations).View.Modules).Enabled);
+        GamePresentationWorldSnapshot nearby = Presentation(session).World;
+        Assert.True(Assert.Single(Assert.Single(nearby.Stations).View.Modules).Enabled);
+        Assert.Equal(new SensorCoverageCircle(GameSessionTestFixture.Position(950, 0), 100),
+            Assert.Single(nearby.SensorCoverage));
         MovePlayer(session, 0);
         ObservedStationSnapshot prior = Assert.Single(Presentation(session).World.Stations);
         StationSnapshot station = Assert.Single(session.CaptureSnapshot().Stations);

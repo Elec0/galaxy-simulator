@@ -408,6 +408,15 @@ sensor radius. Initially the area is an unobstructed circle centered on the
 entity's authoritative position. A player-owned source contributes its area to
 the union of current player coverage.
 
+The player presentation snapshot supplies a read-only list of these circles in
+stable source order. Each circle contains the published system-local center
+and the positive radius in system-local units. It includes owned ships in
+local space, deployed sensors, and operational stations with their current
+effective radius. The shape carries only the geometry needed by the map.
+Ship centers use the same published position as the marker. Visibility,
+discovery, and disclosure continue to use the exact simulation geometry.
+Coverage circles are derived again on each capture, including after restore.
+
 Coverage has these initial rules:
 
 - overlapping sensor areas provide one visible result rather than duplicate

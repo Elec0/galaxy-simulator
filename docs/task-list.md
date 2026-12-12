@@ -22,7 +22,7 @@ source of detailed scope and acceptance criteria.
 | Project scope, content, and accessibility | `TASK-023`, `TASK-043`, `TASK-044`, `TASK-045`, `TASK-048`, `TASK-061`, `TASK-063`, and `TASK-083` completed the content, static-scenario, validation, scope-review, localization, comprehensive accessibility, built-in new-game, and development-preview foundations. `TASK-077` delivered the localized accessible shell. | `TASK-131` owns cross-platform qualification; `TASK-078` through `TASK-080` own audio, and `TASK-081` and `TASK-082` retain deferred motion and photosensitivity design. |
 | NPCs | `TASK-015` established the ship-only NPC boundary. | `TASK-042` designs NPC decision quality and `TASK-053` autonomous work selection; neither introduces person-level state. |
 | Dialogue and randomness | `TASK-016` completed dialogue design and `TASK-065` implemented authored definitions, authoritative state, persistence, and Godot presentation. `TASK-021` and `TASK-066` completed deterministic randomness. | `TASK-125` replaces the interim dialogue chooser; `TASK-017` retains scripted initiation. |
-| Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-067` added save-envelope display names. `TASK-049` completed the application shell and minimal map design, including public static topology and presentation-only galaxy coordinates. `TASK-077` delivered the desktop save flows, shell, and map. | `TASK-076` owns nonpublic topology and connector discovery, and `TASK-132` owns map coverage geometry. |
+| Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-067` added save-envelope display names. `TASK-049` completed the application shell and minimal map design, including public static topology and presentation-only galaxy coordinates. `TASK-077` delivered the desktop save flows, shell, and map. `TASK-132` delivered the player sensor coverage overlay. | `TASK-076` owns nonpublic topology and connector discovery. |
 | One-shot group commands | `TASK-033` completed the authoritative explicit-selection move and current-order cancellation boundary, including the initial formation resolver and Godot selection handoff. | `TASK-086` owns any later persistent group or fleet identity and lifecycle. |
 | Inventory and economy | `TASK-041` designed generalized inventory and cargo, and `TASK-069` completed its compatible implementation. Trade uses Credits as the single unified currency. | `TASK-068` completed the [equipment and ship-slot design](systems/equipment-and-ship-slots.md); `TASK-099` owns implementation. `TASK-055` owns trade balance, pricing, and settlement design. |
 | Spatial interaction, sensors, and deployables | `TASK-019` completed moving-ship interaction design. `TASK-020` completed fog-of-war design. `TASK-074` completed the deployable, inventory, lifecycle, and sensor-handoff contract; `TASK-075` completed deployment and pickup range and action-order design. `TASK-095` completed deployable runtime, range orders, committed observation inputs and checkpoint continuity; `TASK-106` completed independent ship-definition retention. `TASK-087` completed the shared system-local coordinate-scale and motion-resolution design, while `TASK-089` and `TASK-090` completed ship thrust and maneuver-kinematics design and implementation. `TASK-071` completed shared interaction discovery, timing, deterministic evaluation, and explicit motion handoffs. `TASK-073` completed player fog of war without a general NPC knowledge model. `TASK-107` delivered player deployment and pickup controls. `TASK-094` delivered player order-failure notifications. | `TASK-068` defined installed-equipment capability contributions; `TASK-099` implements them; `TASK-046` retains frozen combat design and `TASK-103` tracks combat activation and active-domain continuation. `TASK-072` owns geometry, collision, and avoidance, and `TASK-088` retains late-term spatial authoring guidance. |
@@ -48,14 +48,6 @@ No task is currently queued here.
     one-unit resolution above roughly `2^24` on either axis, which can make
     controller fine adjustments ineffective.
   - Context: [Controller pointing](application/application-shell-and-map-experience.md#task-130-controller-pointing) · [Coordinate scale](architecture/system-local-coordinate-scale.md#precision-bounds-and-numerical-safety)
-
-<a id="task-132"></a>
-
-- [ ] **TASK-132: Define and expose player sensor coverage for the map**
-  - Define the observer-safe presentation geometry and expose it through the
-    player snapshot. Add the opt-in system-map coverage overlay once the
-    snapshot supplies that geometry.
-  - Context: [Map overlays](application/application-shell-and-map-experience.md#overlays-and-activity-surface) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md)
 
 <a id="task-131"></a>
 
@@ -768,6 +760,16 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-132"></a>
+
+- [x] **TASK-132: Define and expose player sensor coverage for the map**
+  - Added current player-owned sensor circles to the presentation snapshot and
+    a system-map overlay behind existing map markers. The overlay is on by
+    default and can be turned off.
+  - [TASK-131](#task-131) owns desktop accessibility qualification.
+    [TASK-133](#task-133) tracks map-camera precision at large coordinates.
+  - Context: [Map overlays](application/application-shell-and-map-experience.md#overlays-and-activity-surface) · [Sensor coverage](systems/fog-of-war-and-scouting.md#sensor-coverage)
+
 <a id="task-094"></a>
 
 - [x] **TASK-094: Define and implement player order-failure notifications**
@@ -816,9 +818,9 @@ the project-level **Near-term work** section above.
   - Integrated localized shell text, native semantic map navigation, menu
     focus, keyboard and controller remapping, accessibility settings, and
     device-local language, pacing, autosave, and reset controls.
-  - [TASK-130](#task-130) delivered controller map pointing. Follow-ups remain
-    [TASK-131](#task-131) for cross-platform accessibility qualification and
-    [TASK-132](#task-132) for player sensor coverage geometry.
+  - [TASK-130](#task-130) delivered controller map pointing.
+    [TASK-132](#task-132) delivered the player sensor coverage overlay.
+    [TASK-131](#task-131) owns cross-platform accessibility qualification.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Presentation snapshots](architecture/presentation-snapshots.md) · [Accessibility](application/accessibility.md)
 
 <a id="task-067"></a>

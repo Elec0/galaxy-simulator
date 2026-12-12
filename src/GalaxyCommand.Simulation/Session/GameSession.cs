@@ -264,8 +264,9 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
             request.FactCursor,
             request.MaximumFactCount);
         IReadOnlyList<ObservedSensorDeployableSnapshot> deployables = CaptureObservedDeployables();
+        var (shipCoverage, sensorCoverage) = _runtime.CapturePresentationCoverage(world, request.ObserverPrincipalId);
         return GamePresentationSnapshotFactory.Create(world, request, facts,
-            _runtime.CaptureShipCoverage(request.ObserverPrincipalId), deployables,
+            shipCoverage, sensorCoverage, deployables,
             CaptureVisibleCargo(), CaptureCargoCollectionProgress(), CaptureObservedStations(),
             _runtime.CaptureDeployableActions(request.FocusedShipId, _playerCommandSource, deployables));
     }

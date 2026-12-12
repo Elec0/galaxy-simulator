@@ -431,12 +431,18 @@ local motion, and a current order route when the presentation snapshot supplies
 those values. A route overlay ends when the underlying order no longer has an
 active or waiting route. It is not a prediction of uncommitted motion.
 
-Additional overlays are opt-in local presentation controls. The first supported
-ones are player sensor coverage when `TASK-073` exposes it, and observed-state
-markers that distinguish current, stale, and confirmed-missing presentation.
+Additional overlays have local presentation controls. The first supported ones
+are player sensor coverage and opt-in observed-state markers that distinguish
+current, stale, and confirmed-missing presentation.
 Every overlay must have an explicit snapshot or validated content input. It
 cannot expose hidden cargo, production, combat, sensor, or relationship data,
 and it cannot calculate a hidden contact's location from past frames.
+
+The system map's Sensor coverage control is on by default. It displays the
+current snapshot's coverage in the active system using the same camera and
+zoom as entity markers. Covered areas sit behind map markers and remain
+visible when the source or its boundary is outside the viewport. The toggle is
+local to the map and independent of the observed-state overlay.
 
 The activity surface consumes the observer-visible `GameFactReadResult` in
 source sequence order. It maintains bounded local retention and the current

@@ -44,6 +44,7 @@ public partial class GalaxyMap : Control
 	private float _systemZoom = 1.0f;
 	private bool _isPanning;
 	private bool _showObservationOverlay;
+	private bool _showSensorCoverageOverlay;
 	private bool _placingDeployable;
 	private bool _showPointingReticle;
 	private SystemPosition? _deploymentPosition;
@@ -66,6 +67,9 @@ public partial class GalaxyMap : Control
 	internal IReadOnlyList<SemanticMapIdentity> SelectedInspectionIds => _selectedInspectionIds.ToArray();
 
 	internal SystemId? ActiveSystemId => _scale == MapScale.System ? _systemContext : null;
+
+	internal int ActiveSensorCoverageCount => ActiveSystemId is { } system && _snapshot is { } snapshot
+		? snapshot.SensorCoverage.Count(circle => circle.Center.SystemId == system) : 0;
 
 	internal SystemPosition? PointingPosition => ActiveSystemId is { } system && Size.X > 0 && Size.Y > 0
 		? new SystemPosition(system, SystemPositionAt(Size / 2)) : null;
@@ -101,6 +105,12 @@ public partial class GalaxyMap : Control
 	internal void SetObservationOverlay(bool enabled)
 	{
 		_showObservationOverlay = enabled;
+		QueueRedraw();
+	}
+
+	internal void SetSensorCoverageOverlay(bool enabled)
+	{
+		_showSensorCoverageOverlay = enabled;
 		QueueRedraw();
 	}
 
@@ -411,6 +421,7 @@ public partial class GalaxyMap : Control
 			return;
 		}
 
+		if (_showSensorCoverageOverlay) DrawSensorCoverage(system.Id);
 		DrawSystemAxes();
 		foreach (ConnectorEndpointSnapshot endpoint in _snapshot!.ConnectorEndpoints.Where(endpoint => endpoint.Position.SystemId == system.Id).OrderBy(endpoint => endpoint.Id.Value))
 		{
