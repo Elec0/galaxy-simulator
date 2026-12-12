@@ -39,9 +39,10 @@ public sealed class NonOwnedManeuverObservationTests
         // This is a closed disclosure vocabulary: adding a future plan or private
         // capability to the contact must require an explicit observation decision.
         JsonElement exported = JsonSerializer.SerializeToElement(captured);
-        Assert.Equal(["EntityId", "Id", "PrincipalId", "DesignId", "Position", "Velocity", "Heading", "OwnedDetail"],
+        Assert.Equal(["EntityId", "Id", "PrincipalId", "DesignId", "Position", "Velocity", "Heading", "OwnedDetail", "DefinitionKey"],
             exported.EnumerateObject().Select(property => property.Name));
         Assert.Equal(JsonValueKind.Null, exported.GetProperty("OwnedDetail").ValueKind);
+        Assert.Equal(JsonValueKind.Null, exported.GetProperty("DefinitionKey").ValueKind);
 
         SystemPosition? position = captured.Position;
         ShipVelocity velocity = captured.Velocity;

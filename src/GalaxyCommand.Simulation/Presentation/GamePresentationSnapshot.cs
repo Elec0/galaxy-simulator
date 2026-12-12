@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using GalaxyCommand.Content;
 
 namespace GalaxyCommand.Simulation;
 
@@ -308,7 +309,8 @@ internal static class GamePresentationSnapshotFactory
         IReadOnlyList<CargoObjectView>? cargoObjects = null,
         IReadOnlyList<CargoCollectionProgressView>? cargoCollectionProgress = null,
         IReadOnlyList<ObservedStationSnapshot>? stations = null,
-        DeployableActionPresentationSnapshot? deployableActions = null)
+        DeployableActionPresentationSnapshot? deployableActions = null,
+        IReadOnlyDictionary<ConstructionDesignId, QualifiedContentKey>? authoredShipDesigns = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(request);
@@ -319,7 +321,10 @@ internal static class GamePresentationSnapshotFactory
             .Where(ship => visible.Contains(ship.Id))
             .Select(ship => new GameObservedShipSnapshot(ship.EntityId, ship.Id, ship.PrincipalId,
                 ship.DesignId, ship.Position, ship.Velocity, ship.Heading,
-                ship.PrincipalId == request.ObserverPrincipalId ? ship : null)));
+                ship.PrincipalId == request.ObserverPrincipalId ? ship : null)
+            {
+                DefinitionKey = authoredShipDesigns?.GetValueOrDefault(ship.DesignId),
+            }));
         var shipsById = ships.ToDictionary(ship => ship.Id);
         var resolvedShips = new List<GameObservedShipSnapshot>();
         var unresolvedShipIds = new List<ShipId>();
@@ -342,7 +347,7 @@ internal static class GamePresentationSnapshotFactory
         IReadOnlyList<GamePresentationFactEnvelope> visibleFacts = GameSnapshotCollection.Copy(
             facts.Facts.Where(fact => fact.PlayerDisclosure?.ObserverPrincipalId == request.ObserverPrincipalId
                 && fact.PlayerDisclosure.Fact is not null)
-                .Select(fact => new GamePresentationFactEnvelope(fact.Sequence, fact.Timestamp, fact.PlayerDisclosure!.Fact!)));
+                .Select(ProjectPresentationFact));
         var scopedFacts = new GamePresentationFactReadResult(
             visibleFacts, facts.OldestRetainedSequence, facts.NewestCommittedSequence, facts.CursorGap);
         var selectedIds = new HashSet<ShipId>(request.SelectedShipIds);
@@ -371,6 +376,15 @@ internal static class GamePresentationSnapshotFactory
             selectedShipFacts,
             nextFactCursor,
             deployableActions);
+    }
+
+    /// <summary>Redacts private start rejection reasons on read while preserving historical checkpoint receipts.</summary>
+    private static GamePresentationFactEnvelope ProjectPresentationFact(GameFactEnvelope envelope)
+    {
+        GameFact payload = envelope.PlayerDisclosure!.Fact!;
+        if (payload is PlayerCommandOutcomeFact { CommandKind: StartDialogueCommand.CommandKind, Status: CommandResultStatus.Rejected } rejected)
+            payload = rejected with { RejectionCode = null };
+        return new(envelope.Sequence, envelope.Timestamp, payload);
     }
 
     /// <summary>

@@ -132,15 +132,31 @@ func recover():
         and data.get("smokeExtra") == {"retained": true},
         "Reset Pacing must restore only its category and keep the player's other preferences")
 
-func open_conversation(panel, name):
-    var definitions = field(panel, "Definition")
-    if not change_option(definitions, name): return false
+func inspect_aster_station(main):
+    var tree = field(main.get_node("Interface/CargoPanel"), "MapRecords")
+    for system in tree.get_root().get_children():
+        if system.get_text(0) != "Aster": continue
+        for group in system.get_children():
+            if group.get_text(0) != "Stations": continue
+            for record in group.get_children():
+                if not record.get_text(0).begins_with("Aster Relay,"): continue
+                record.select(0)
+                tree.emit_signal("item_selected")
+                await settle()
+                return true
+    return check(false, "Aster Relay must be inspectable from the native map tree")
+
+func open_conversation(main, panel, topic):
+    var contact = field(main, "Contact")
+    if not check(contact is Button and contact.is_visible_in_tree() and not contact.disabled,
+            "The inspected station must offer Contact"): return false
+    contact.emit_signal("pressed")
     await settle()
-    for picker in field(panel, "Participants").find_children("*", "OptionButton", true, false):
-        if not change_option(picker, "Station: Aster Relay"): return false
-    var start = field(panel, "Start")
-    if not check(not start.disabled, "The selected station conversation must be available"): return false
-    start.emit_signal("pressed")
+    var topics = field(panel, "Topics")
+    var button = topics.get_node_or_null(topic) if topics != null else null
+    if not check(button is Button and button.is_visible_in_tree() and not button.disabled,
+            "The inspected station must offer the requested topic: " + topic): return false
+    button.emit_signal("pressed")
     await settle()
     return true
 
@@ -157,15 +173,15 @@ func verify_policy():
         if button.text == "5x": button.emit_signal("pressed")
     await settle()
     var panel = main.get_node("Interface/DialoguePanel")
-    field(panel, "StartSectionToggle").button_pressed = true
-    if not await open_conversation(panel, "Station greeting"): return false
+    if not await inspect_aster_station(main): return false
+    if not await open_conversation(main, panel, "station-greeting"): return false
     if not check(pacing.get_node("PauseOrResume").text == "Pause"
         and pacing.get_node("State").text.contains("5x")
         and field(panel, "Choices").get_child_count() > 0,
         "Response-required dialogue must remain running at the selected speed after disabling its automatic pause"): return false
     field(panel, "Close").emit_signal("pressed")
     await settle()
-    if not await open_conversation(panel, "Station channel bulletin"): return false
+    if not await open_conversation(main, panel, "channel-bulletin"): return false
     return check(pacing.get_node("PauseOrResume").text == "Pause" and pacing.get_node("State").text.contains("2x"),
         "Informational dialogue must apply its saved 2x cap at a completed boundary")
 

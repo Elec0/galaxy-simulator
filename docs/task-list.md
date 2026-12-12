@@ -21,7 +21,7 @@ source of detailed scope and acceptance criteria.
 | --- | --- | --- |
 | Project scope, content, and accessibility | `TASK-023`, `TASK-043`, `TASK-044`, `TASK-045`, `TASK-048`, `TASK-061`, `TASK-063`, and `TASK-083` completed the content, static-scenario, validation, scope-review, localization, comprehensive accessibility, built-in new-game, and development-preview foundations. `TASK-077` delivered the localized accessible shell. | `TASK-131` owns cross-platform qualification; `TASK-078` through `TASK-080` own audio, and `TASK-081` and `TASK-082` retain deferred motion and photosensitivity design. |
 | NPCs | `TASK-015` established the ship-only NPC boundary. | `TASK-042` designs NPC decision quality and `TASK-053` autonomous work selection; neither introduces person-level state. |
-| Dialogue and randomness | `TASK-016` completed dialogue design and `TASK-065` implemented authored definitions, authoritative state, persistence, and Godot presentation. `TASK-021` and `TASK-066` completed deterministic randomness. | `TASK-125` replaces the interim dialogue chooser; `TASK-017` retains scripted initiation. |
+| Dialogue and randomness | `TASK-016` completed dialogue design and `TASK-065` implemented authored definitions, authoritative state, persistence, and Godot presentation. `TASK-125` delivered Contact for observed ships and stations with authored profiles. `TASK-021` and `TASK-066` completed deterministic randomness. | `TASK-017` retains scripted initiation. |
 | Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-067` added save-envelope display names. `TASK-049` completed the application shell and minimal map design, including public static topology and presentation-only galaxy coordinates. `TASK-077` delivered the desktop save flows, shell, and map. `TASK-132` delivered the player sensor coverage overlay. | `TASK-076` owns nonpublic topology and connector discovery. |
 | One-shot group commands | `TASK-033` completed the authoritative explicit-selection move and current-order cancellation boundary, including the initial formation resolver and Godot selection handoff. | `TASK-086` owns any later persistent group or fleet identity and lifecycle. |
 | Inventory and economy | `TASK-041` designed generalized inventory and cargo, and `TASK-069` completed its compatible implementation. Trade uses Credits as the single unified currency. | `TASK-068` completed the [equipment and ship-slot design](systems/equipment-and-ship-slots.md); `TASK-099` owns implementation. `TASK-055` owns trade balance, pricing, and settlement design. |
@@ -120,13 +120,6 @@ No task is currently queued here.
     a package. Today the combined canonical document can exceed the individual
     document limit even when each source document fits.
   - Context: [Deterministic content loading](application/gameplay-content.md#loading-and-deterministic-composition)
-
-- [ ] **TASK-125: Replace the interim dialogue definition and role chooser**
-  - Review the intended player interaction for initiating conversations and
-    replace TASK-065's owner-approved interim definition picker and explicit
-    participant-role selectors. Preserve normal command admission and the
-    foreground/pending lifecycle; do not infer new trigger behavior.
-  - Context: [Dialogue initiation and presentation](systems/dialogue.md#starting-conversations)
 
 - [ ] **TASK-124: Review bounded continuation admission after moving-course turns**
   - Define the scope of fixed-point continuation support when a moving turn
@@ -751,6 +744,21 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-125"></a>
+
+- [x] **TASK-125: Replace the interim dialogue definition and role chooser**
+  - Contact opens the authored public topics for a currently observed ship or
+    station with a definition profile. The dock resumes conversations bound to
+    that entity. Topics needing a player ship preselect the focused eligible
+    ship and let the player confirm or change it.
+  - Existing commands still admit starts and resumes. The player-facing dock,
+    status, and activity feed use a general start rejection. The preview
+    stations demonstrate the flow. The role chooser serves unbound fixtures in
+    development preview debug sessions.
+  - `TASK-017` retains scripted initiation. [TASK-131](#task-131) owns desktop
+    accessibility qualification.
+  - Context: [Player Contact flow](systems/dialogue.md#player-contact-flow)
+
 <a id="task-133"></a>
 
 - [x] **TASK-133: Preserve system-map pointing precision at large coordinates**
@@ -874,8 +882,8 @@ the project-level **Near-term work** section above.
     move followed by a separate acknowledgement. Save restoration preserves
     these states without reseeding inventories or repeating movement effects.
   - Built-in content, builder capabilities, stock, modules, and economic
-    providers remain outside this preview setup. TASK-125 retains replacement
-    of the interim explicit conversation and participant picker.
+    providers remain outside this preview setup. `TASK-125` delivered Contact
+    for the preview station topics.
   - Context: [Starting-station vocabulary](systems/stations.md#disk-authored-starting-stations) · [Preview conversations](systems/dialogue.md#development-preview-conversations)
 
 - [x] **TASK-065: Implement dialogue state and presentation**
@@ -890,7 +898,7 @@ the project-level **Near-term work** section above.
     dialogue checkpoint authority.
   - Added localized Godot foreground/pending surfaces, named-speaker text,
     response-required and informational pacing handoffs, and the interim
-    explicit role chooser. `TASK-125` owns its replacement; `TASK-017` retains
+    explicit role chooser. `TASK-125` delivered Contact. `TASK-017` retains
     scripted initiation, and `TASK-126` owns released save migration.
   - Context: [Dialogue](systems/dialogue.md) · [Save boundary](architecture/save-format-and-migration.md#typed-whole-session-checkpoint-bridge) · [Benchmark baseline](validation/scale-and-benchmark-targets.md#dialogue-checkpoint-baseline)
 

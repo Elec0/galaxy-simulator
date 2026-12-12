@@ -112,6 +112,7 @@ public static partial class StaticNewGameLoader
             ContentKind.Create("material"),
             ContentKind.Create("station-storage-loss-policy"),
             ContentKind.Create("dialogue"),
+            ContentKind.Create(DialogueContentLoader.ContactProfileKind),
         ]);
 
     /// <summary>

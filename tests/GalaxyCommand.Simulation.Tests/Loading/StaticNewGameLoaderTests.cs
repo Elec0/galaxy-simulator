@@ -115,6 +115,23 @@ public sealed class StaticNewGameLoaderTests
     }
 
     [Fact]
+    public void PlayerPresentationUsesTheAuthoredDesignKeyForAnObservedShip()
+    {
+        StaticNewGameLoadResult loaded = BuiltInNewGame.Load(
+            Path.Combine(FindRepositoryRoot(), "content", "built-in"),
+            GameSessionTestFixture.RootSeed, 64, maximumDegreeOfParallelism: 2);
+        GameSessionSetup setup = Assert.IsType<GameSessionSetup>(loaded.Setup);
+        using var session = new GameSession(setup, new HierarchicalNavigationPlanner(
+            setup.ConnectorTopology, new ChebyshevLocalTravelTimeEstimator(10)));
+
+        GamePresentationSnapshot captured = session.CapturePresentation(new(
+            setup.Relationships.PlayerPrincipalId, [], null, null, 16));
+
+        Assert.Equal(QualifiedContentKey.Parse("galaxy-command.core/ship-design/starter-ship"),
+            Assert.Single(captured.World.Ships).DefinitionKey);
+    }
+
+    [Fact]
     public void ScenarioHeadingLoadsAndCanonicalizesOneRevolution()
     {
         string temporaryRoot = Path.Combine(

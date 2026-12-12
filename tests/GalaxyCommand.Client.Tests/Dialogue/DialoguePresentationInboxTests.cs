@@ -20,6 +20,7 @@ public sealed class DialoguePresentationInboxTests
 
         DialogueDisplayConversation entry = Assert.Single(inbox.Entries);
         Assert.True(entry.IsCompleted);
+        Assert.Null(entry.Contact);
         Assert.False(entry.ResponseRequired);
         Assert.Empty(entry.Choices);
         Assert.Equal("Message", Assert.Single(entry.Segments).Text.InvariantFallback);
@@ -76,6 +77,7 @@ public sealed class DialoguePresentationInboxTests
 
         DialogueDisplayConversation entry = Assert.Single(inbox.Entries);
         Assert.False(entry.IsCompleted);
+        Assert.Null(entry.Contact);
         Assert.True(entry.IsSuspended);
         Assert.False(inbox.Dismiss(new(1)));
         Assert.False(Assert.Single(entry.Choices).IsAvailable);
@@ -83,6 +85,27 @@ public sealed class DialoguePresentationInboxTests
         choices[0] = new("changed", 0, Text(), true);
         Assert.Equal("line", Assert.Single(entry.Segments).Id);
         Assert.Equal("respond", Assert.Single(entry.Choices).Id);
+    }
+
+    [Fact]
+    public void LiveEntriesMatchOnlyTheAuthoredContactRole()
+    {
+        var inbox = new DialoguePresentationInbox(2);
+        DialogueParticipantRole[] roles =
+            [new("contact", [DialogueParticipantKind.Ship]), new("playerShip", [DialogueParticipantKind.Ship])];
+        var contact = new DialogueParticipant.Ship(new(7));
+        var bindings = new DialogueParticipantBindings(roles,
+            [new("contact", contact), new("playerShip", new DialogueParticipant.Ship(new(4)))]);
+        var definition = new DialogueDefinition(Key, roles,
+            [new("response", [new("line", 0, Text())],
+                [new("respond", 0, Text(), new DialogueTransition.Complete("done"), DialogueRepeatability.Repeatable)])],
+            "response", DialogueRepeatability.Repeatable, playerContact: new("contact", "playerShip"));
+        var live = new DialogueConversationSnapshot(new(1), Key, bindings, "response",
+            DialogueConversationStatus.Suspended, true, [], []);
+
+        inbox.Update([live], Facts(), new([definition]));
+
+        Assert.Equal(contact, Assert.Single(inbox.Entries).Contact);
     }
 
     private static GamePresentationFactEnvelope Ended(ulong sequence, ulong id) => new(new(sequence), default,

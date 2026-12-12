@@ -244,7 +244,7 @@ public partial class Main
 		}
 
 		ActivateSession(session, setup.Relationships.PlayerPrincipalId, setup.PlayerCommandSource, loaded.GalaxyLayout,
-			ContentNames(loaded.Content!), session.CaptureCargoPriorityTypes());
+			loaded.Content!, session.CaptureCargoPriorityTypes());
 	}
 
 	private void ShowNewGameFailure(HomeScenario option) =>
@@ -318,7 +318,7 @@ public partial class Main
 		}
 
 		ActivateSession(game.Session, game.PlayerPrincipalId, game.PlayerCommandSource, game.GalaxyLayout,
-			ContentNames(game.Content), game.Session.CaptureCargoPriorityTypes());
+			game.Content, game.Session.CaptureCargoPriorityTypes());
 	}
 
 	/// <summary>Offers a fresh validation attempt and exposes backup only for a failed primary.</summary>

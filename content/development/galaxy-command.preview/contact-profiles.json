@@ -1,0 +1,69 @@
+{
+  "format": "galaxy-command-content-definitions",
+  "schemaVersion": 5,
+  "definitions": [
+    {
+      "kind": "contact-profile",
+      "id": "aster-relay",
+      "fallback": "Aster Relay Contact",
+      "references": [
+        "galaxy-command.preview/station/aster-relay",
+        "galaxy-command.preview/dialogue/station-greeting",
+        "galaxy-command.preview/dialogue/station-welcome",
+        "galaxy-command.preview/dialogue/channel-bulletin",
+        "galaxy-command.preview/dialogue/station-navigation"
+      ],
+      "values": {
+        "target": "galaxy-command.preview/station/aster-relay",
+        "topics": [
+          "galaxy-command.preview/dialogue/station-greeting",
+          "galaxy-command.preview/dialogue/station-welcome",
+          "galaxy-command.preview/dialogue/channel-bulletin",
+          "galaxy-command.preview/dialogue/station-navigation"
+        ]
+      }
+    },
+    {
+      "kind": "contact-profile",
+      "id": "borealis-harbor",
+      "fallback": "Borealis Harbor Contact",
+      "references": [
+        "galaxy-command.preview/station/borealis-harbor",
+        "galaxy-command.preview/dialogue/station-greeting",
+        "galaxy-command.preview/dialogue/station-welcome",
+        "galaxy-command.preview/dialogue/channel-bulletin",
+        "galaxy-command.preview/dialogue/station-navigation"
+      ],
+      "values": {
+        "target": "galaxy-command.preview/station/borealis-harbor",
+        "topics": [
+          "galaxy-command.preview/dialogue/station-greeting",
+          "galaxy-command.preview/dialogue/station-welcome",
+          "galaxy-command.preview/dialogue/channel-bulletin",
+          "galaxy-command.preview/dialogue/station-navigation"
+        ]
+      }
+    },
+    {
+      "kind": "contact-profile",
+      "id": "cinder-beacon",
+      "fallback": "Cinder Beacon Contact",
+      "references": [
+        "galaxy-command.preview/station/cinder-beacon",
+        "galaxy-command.preview/dialogue/station-greeting",
+        "galaxy-command.preview/dialogue/station-welcome",
+        "galaxy-command.preview/dialogue/channel-bulletin",
+        "galaxy-command.preview/dialogue/station-navigation"
+      ],
+      "values": {
+        "target": "galaxy-command.preview/station/cinder-beacon",
+        "topics": [
+          "galaxy-command.preview/dialogue/station-greeting",
+          "galaxy-command.preview/dialogue/station-welcome",
+          "galaxy-command.preview/dialogue/channel-bulletin",
+          "galaxy-command.preview/dialogue/station-navigation"
+        ]
+      }
+    }
+  ]
+}

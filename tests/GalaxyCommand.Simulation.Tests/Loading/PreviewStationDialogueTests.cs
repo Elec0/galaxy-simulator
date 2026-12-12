@@ -124,11 +124,22 @@ public sealed class PreviewStationDialogueTests
         StationSnapshot relay = Station(original, "aster-relay");
         StationSnapshot harbor = Station(original, "borealis-harbor");
         DialogueConversationSnapshot welcome = Start(original, setup, "station-welcome", relay);
-        Assert.Equal(CommandResultStatus.Rejected, original.SubmitCommand(setup.PlayerCommandSource,
-            StartCommand("station-welcome", relay)).Result.Status);
+        CommandResult rejected = original.SubmitCommand(setup.PlayerCommandSource, StartCommand("station-welcome", relay)).Result;
+        Assert.Equal(CommandResultStatus.Rejected, rejected.Status);
+        Assert.Equal(new CommandRejectionCode("dialogue-repeatability"), rejected.RejectionCode);
         Assert.Equal(welcome.Id, Assert.Single(original.CaptureDialogue()).Id);
 
         using GameSession restored = RoundTrip(original, setup);
+
+        foreach (GameSession session in new[] { original, restored })
+        {
+            GamePresentationSnapshot observation = session.CapturePresentation(new(setup.Relationships.PlayerPrincipalId,
+                [], null, null, 128));
+            PlayerCommandOutcomeFact notice = Assert.Single(observation.Facts.Facts.Select(envelope => envelope.Fact)
+                .OfType<PlayerCommandOutcomeFact>(), fact => fact.CommandKind == StartDialogueCommand.CommandKind
+                    && fact.Status == CommandResultStatus.Rejected);
+            Assert.Null(notice.RejectionCode);
+        }
 
         Assert.Equal(CommandResultStatus.Rejected, restored.SubmitCommand(setup.PlayerCommandSource,
             StartCommand("station-welcome", relay)).Result.Status);

@@ -14,6 +14,10 @@
       "kind": "definitions"
     },
     {
+      "path": "contact-profiles.json",
+      "kind": "definitions"
+    },
+    {
       "path": "stations.json",
       "kind": "definitions"
     },

@@ -82,13 +82,17 @@ public sealed class DialogueNode
     public bool ResponseRequired => Choices.Count != 0;
 }
 
+/// <summary>Presentation binding roles for an explicitly offered player topic.</summary>
+public sealed record DialoguePlayerContact(string ContactRoleId, string? PlayerShipRoleId = null);
+
 /// <summary>Completely resolved immutable dialogue graph, suitable for session admission.</summary>
 public sealed class DialogueDefinition
 {
-    /// <summary>Rejects duplicate identities, unresolved graph/role/memory references and automatic cycles before publication.</summary>
+    /// <summary>Rejects invalid graphs and requires player contact declarations to bind every participant role.</summary>
     public DialogueDefinition(QualifiedContentKey key, IEnumerable<DialogueParticipantRole> roles,
         IEnumerable<DialogueNode> nodes, string initialNodeId, DialogueRepeatability repeatability,
-        IEnumerable<DialogueCondition>? startConditions = null, IEnumerable<DialogueMemoryDeclaration>? memories = null)
+        IEnumerable<DialogueCondition>? startConditions = null, IEnumerable<DialogueMemoryDeclaration>? memories = null,
+        DialoguePlayerContact? playerContact = null)
     {
         ArgumentNullException.ThrowIfNull(key);
         if (key.ContentKind.Value != "dialogue") throw new ArgumentException("A dialogue definition requires the dialogue content kind.", nameof(key));
@@ -109,6 +113,8 @@ public sealed class DialogueDefinition
         StartConditions = DialogueDefinitionValidation.Copy(startConditions ?? []);
         var nodeMap = Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
         var roleMap = Roles.ToDictionary(role => role.Id, StringComparer.Ordinal);
+        if (playerContact is not null) ValidatePlayerContact(playerContact, roleMap);
+        PlayerContact = playerContact;
         if (!nodeMap.ContainsKey(initialNodeId)) throw new ArgumentException("The initial dialogue node must resolve.", nameof(initialNodeId));
         ValidateConditions(StartConditions, roleMap);
         foreach (DialogueNode node in Nodes)
@@ -154,6 +160,24 @@ public sealed class DialogueDefinition
     public ReadOnlyCollection<DialogueCondition> StartConditions { get; }
     public ReadOnlyCollection<DialogueMemoryDeclaration> Memories { get; }
     public ReadOnlyCollection<string> MemoryIds { get; }
+    public DialoguePlayerContact? PlayerContact { get; }
+
+    /// <summary>Ensures the Contact flow can bind the whole topic using only the inspected target and an optional acting ship.</summary>
+    private static void ValidatePlayerContact(DialoguePlayerContact playerContact, Dictionary<string, DialogueParticipantRole> roles)
+    {
+        if (string.IsNullOrWhiteSpace(playerContact.ContactRoleId)
+            || !roles.TryGetValue(playerContact.ContactRoleId, out DialogueParticipantRole? contact)
+            || contact.AcceptedKinds.Any(kind => kind is not (DialogueParticipantKind.Ship or DialogueParticipantKind.Station)))
+            throw new ArgumentException("The contact role must accept only ships or stations.", nameof(playerContact));
+
+        if (playerContact.PlayerShipRoleId is { } shipRoleId
+            && (shipRoleId == playerContact.ContactRoleId || !roles.TryGetValue(shipRoleId, out DialogueParticipantRole? ship)
+                || ship.AcceptedKinds.Any(kind => kind != DialogueParticipantKind.Ship)))
+            throw new ArgumentException("The player ship role must be distinct and accept only ships.", nameof(playerContact));
+
+        if (roles.Count != (playerContact.PlayerShipRoleId is null ? 1 : 2))
+            throw new ArgumentException("The player contact declaration must bind every role.", nameof(playerContact));
+    }
 
     /// <summary>Resolves only declared structural memory and compatible participant roles.</summary>
     private void ValidateConditions(IEnumerable<DialogueCondition> conditions, IReadOnlyDictionary<string, DialogueParticipantRole> roles)

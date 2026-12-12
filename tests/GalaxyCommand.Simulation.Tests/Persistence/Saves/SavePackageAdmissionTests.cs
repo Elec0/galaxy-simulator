@@ -51,6 +51,50 @@ public sealed class SavePackageAdmissionTests : IDisposable
     }
 
     [Fact]
+    public void RestoreAcceptsContactProfilesAndMetadataAddedAfterSavingAnActiveTopic()
+    {
+        string package = CopyPreviewPackage();
+        var key = QualifiedContentKey.Create(Preview.Value, "dialogue", "station-greeting");
+        string dialoguePath = Path.Combine(package, "dialogue.json");
+        string manifestPath = Path.Combine(package, "package.json");
+        string profiledDialogue = File.ReadAllText(dialoguePath);
+        string profiledManifest = File.ReadAllText(manifestPath);
+        JsonNode legacyDialogue = JsonNode.Parse(profiledDialogue)!;
+        foreach (JsonNode? definition in legacyDialogue["definitions"]!.AsArray())
+            definition!["values"]!.AsObject().Remove("playerContact");
+        File.WriteAllText(dialoguePath, legacyDialogue.ToJsonString());
+        JsonNode legacyManifest = JsonNode.Parse(profiledManifest)!;
+        JsonArray documents = legacyManifest["documents"]!.AsArray();
+        documents.Remove(documents.Single(document => document!["path"]!.GetValue<string>() == "contact-profiles.json"));
+        File.WriteAllText(manifestPath, legacyManifest.ToJsonString());
+
+        using GameSession original = StartPreview(package);
+        Assert.Null(original.DialogueDefinitions.Get(key).PlayerContact);
+        StationId station = original.CaptureSnapshot().Stations[0].Id;
+        var source = new CommandSource(CommandSourceKind.Player, new CommandSourceId("preview-player"));
+        Assert.Equal(CommandResultStatus.Accepted, original.SubmitCommand(source, new StartDialogueCommand(
+            key, [new("station", new DialogueParticipant.Station(station))])).Result.Status);
+        DialogueConversationId conversation = Assert.Single(original.CaptureDialogue()).Id;
+        InertSaveDocument saved = Encode(original);
+
+        File.WriteAllText(dialoguePath, profiledDialogue);
+        File.WriteAllText(manifestPath, profiledManifest);
+
+        CheckpointResult<GameSession> admission = GameSessionSaveCodec.RestoreFromPackages(saved, Limits,
+            new Dictionary<PackageId, string> { [Preview] = package });
+
+        Assert.True(admission.IsSuccess, admission.Failure?.Path + ": " + admission.Failure?.Message);
+        using GameSession restored = admission.Value!;
+        Assert.Equal(conversation, Assert.Single(restored.CaptureDialogue()).Id);
+        Assert.Equal(new DialoguePlayerContact("station"), restored.DialogueDefinitions.Get(key).PlayerContact);
+        Assert.True(restored.DialogueDefinitions.TryGetContactProfile(
+            QualifiedContentKey.Create(Preview.Value, "station", "aster-relay"), out DialogueContactProfile? profile));
+        Assert.Contains(profile.Topics, topic => topic.Key == key);
+        Assert.Equal(CommandResultStatus.Accepted, restored.SubmitCommand(source,
+            new SelectDialogueChoiceCommand(conversation, "introduce")).Result.Status);
+    }
+
+    [Fact]
     public void RestoreRebuildsStationDefinitionsAgainstSavedSystemAndMaterialIdentities()
     {
         using var fixture = new StationContentFixture();

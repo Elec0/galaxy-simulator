@@ -11,6 +11,7 @@ public partial class Main
     private readonly HashSet<DialogueConversationId> _informationalForegrounded = [];
     private readonly List<DialogueRoleSelector> _dialogueRoleSelectors = [];
     private readonly Dictionary<Control, string> _dialogueApplicationLabels = [];
+    private DialogueDefinition[] _pickerDialogueDefinitions = [];
     private DialoguePresentationController _dialoguePresentation = null!;
     private PanelContainer _dialoguePanel = null!;
     private ScrollContainer _dialogueScroll = null!;
@@ -35,7 +36,7 @@ public partial class Main
     private bool _renderedDialoguePseudoRtl;
     private string[] _dialoguePendingLabels = [];
 
-    /// <summary>Builds the approved native dock and interim explicit conversation/participant picker.</summary>
+    /// <summary>Builds the dialogue dock, Contact controls, and the selector used by development fixtures.</summary>
     private void ConfigureDialogueControls()
     {
         _dialoguePresentation = new(_pacing, _pacingPreferences.PauseWhenResponseRequiredDialogueOpens);
@@ -54,8 +55,7 @@ public partial class Main
         _dialogueScroll.AddChild(content);
         AddDialogueLabel(content, "ui.dialogue.heading");
 
-        // Current speech and responses precede the interim chooser so starting a
-        // conversation cannot leave its actual content below an unrelated form.
+        // Keep speech and responses before initiation controls so a newly opened conversation is easy to find.
         _dialogueCurrent = new VBoxContainer { Name = "Current", Visible = false };
         content.AddChild(_dialogueCurrent);
         _dialogueSegments = new VBoxContainer { Name = "Lines" };
@@ -80,14 +80,17 @@ public partial class Main
         _dialogueOpen.Name = "Open";
         _dialogueOpen.Disabled = true;
 
+        ConfigureContactDock(content);
+        if (_allowDebugDialoguePicker)
+            _pickerDialogueDefinitions = _session.DialogueDefinitions.Definitions.Where(definition => definition.PlayerContact is null).ToArray();
         string startSectionLabel = UiLocalization.Text("ui.dialogue.start_section");
         _dialogueStartToggle = new Button { Name = "StartSectionToggle", Text = startSectionLabel,
             AccessibilityName = startSectionLabel, ToggleMode = true, ButtonPressed = true, ClipText = true,
-            FocusMode = Control.FocusModeEnum.All };
+            FocusMode = Control.FocusModeEnum.All, Visible = _pickerDialogueDefinitions.Length > 0 };
         AddCargoFocusStyle(_dialogueStartToggle);
         _dialogueApplicationLabels.Add(_dialogueStartToggle, "ui.dialogue.start_section");
         content.AddChild(_dialogueStartToggle);
-        _dialogueStartSection = new VBoxContainer { Name = "StartSection" };
+        _dialogueStartSection = new VBoxContainer { Name = "StartSection", Visible = _dialogueStartToggle.Visible };
         content.AddChild(_dialogueStartSection);
         _dialogueStartToggle.Toggled += expanded =>
         {
@@ -99,7 +102,7 @@ public partial class Main
             FocusMode = Control.FocusModeEnum.All, AutoTranslateMode = AutoTranslateModeEnum.Disabled,
             FitToLongestItem = false, ClipText = true };
         _dialogueDefinition.AddItem(UiLocalization.Text("ui.dialogue.choose_definition"));
-        foreach (DialogueDefinition definition in _session.DialogueDefinitions.Definitions)
+        foreach (DialogueDefinition definition in _pickerDialogueDefinitions)
             _dialogueDefinition.AddItem(UiLocalization.ContentName(definition.Key, _contentNames));
         AddCargoFocusStyle(_dialogueDefinition);
         _dialogueStartSection.AddChild(_dialogueDefinition);
@@ -145,8 +148,8 @@ public partial class Main
         _dialoguePanel.AccessibilityName = UiLocalization.Text("ui.dialogue.heading");
         _dialogueDefinition.AccessibilityName = UiLocalization.Text("ui.dialogue.definition");
         _dialogueDefinition.SetItemText(0, UiLocalization.Text("ui.dialogue.choose_definition"));
-        for (int index = 0; index < _session.DialogueDefinitions.Definitions.Count; index++)
-            _dialogueDefinition.SetItemText(index + 1, UiLocalization.ContentName(_session.DialogueDefinitions.Definitions[index].Key, _contentNames));
+        for (int index = 0; index < _pickerDialogueDefinitions.Length; index++)
+            _dialogueDefinition.SetItemText(index + 1, UiLocalization.ContentName(_pickerDialogueDefinitions[index].Key, _contentNames));
         foreach (DialogueRoleSelector selector in _dialogueRoleSelectors)
         {
             string text = UiLocalization.Text("ui.dialogue.role", ("role", selector.Role.Id));
@@ -154,6 +157,7 @@ public partial class Main
             selector.Picker.AccessibilityName = text;
             selector.Picker.SetItemText(0, UiLocalization.Text("ui.dialogue.choose_participant"));
         }
+        LocalizeContactDock();
         _dialoguePending.AccessibilityName = UiLocalization.Text("ui.dialogue.pending");
         if (_presentation is not null) RefreshDialogueControls(new([], null, null, false));
     }
@@ -229,7 +233,7 @@ public partial class Main
     }
 
     private DialogueDefinition? SelectedDialogueDefinition => _dialogueDefinition.Selected <= 0 ? null
-        : _session.DialogueDefinitions.Definitions[_dialogueDefinition.Selected - 1];
+        : _pickerDialogueDefinitions[_dialogueDefinition.Selected - 1];
 
     /// <summary>Offers disclosed ships, current or last-observed stations, and public principals without strengthening authored conditions.</summary>
     private void RefreshDialogueRoleOptions()
@@ -300,7 +304,12 @@ public partial class Main
     {
         int selected = _dialoguePending.GetSelectedItems().FirstOrDefault(-1);
         if (selected < 0 || selected >= _dialoguePendingRows.Count) return;
-        DialogueConversationId id = _dialoguePendingRows[selected];
+        RequestOpenDialogue(_dialoguePendingRows[selected]);
+    }
+
+    /// <summary>Shares normal resume admission and local foreground ordering between the inbox and Contact.</summary>
+    private void RequestOpenDialogue(DialogueConversationId id)
+    {
         DialogueDisplayConversation? entry = _dialogueInbox.Entries.FirstOrDefault(item => item.Id == id);
         if (entry is null) return;
         if (entry.IsSuspended) EnqueueDialogue(new ResumeDialogueCommand(id));
@@ -327,17 +336,22 @@ public partial class Main
     private void HandleDialogueCommandResult(GameplayCommandRecord record)
     {
         if (record.Envelope.Command is not (StartDialogueCommand or SelectDialogueChoiceCommand or SuspendDialogueCommand or ResumeDialogueCommand)) return;
-        _dialogueResult.Text = record.Result.Status == CommandResultStatus.Accepted ? UiLocalization.Text("ui.dialogue.accepted")
-            : UiLocalization.Text("ui.dialogue.rejected", ("reason", DescribeDialogueRejection(record.Result.RejectionCode)));
-        bool started = record.Result.Status == CommandResultStatus.Accepted && record.Envelope.Command is StartDialogueCommand;
-        if (started) _dialogueStartToggle.ButtonPressed = false;
+        bool accepted = record.Result.Status == CommandResultStatus.Accepted;
+        var start = record.Envelope.Command as StartDialogueCommand;
+        _dialogueResult.Text = accepted ? UiLocalization.Text("ui.dialogue.accepted")
+            : start is not null ? UiLocalization.Text("ui.dialogue.start_unavailable")
+                : UiLocalization.Text("ui.dialogue.rejected", ("reason", DescribeDialogueRejection(record.Result.RejectionCode)));
+        DialogueConversationId? priorForeground = _dialoguePresentation.ForegroundConversationId;
+        bool contactStarted = accepted && start is not null && OnContactStarted(start);
+        if (accepted && start is not null && !contactStarted) _dialogueStartToggle.ButtonPressed = false;
         RefreshPresentation();
-        if (record.Result.Status == CommandResultStatus.Accepted && record.Envelope.Command is ResumeDialogueCommand resumed)
+        if (accepted && record.Envelope.Command is ResumeDialogueCommand resumed)
         {
             _dialoguePresentation.Open(resumed.ConversationId);
             RefreshDialogueControls(new([], null, null, false));
         }
-        if (started) FocusForegroundDialogue();
+        if (accepted && start is not null && (!contactStarted || _dialoguePresentation.ForegroundConversationId != priorForeground))
+            FocusForegroundDialogue();
     }
 
     /// <summary>Applies captured local foreground intent against the refreshed inbox, leaving stale actions harmless.</summary>

@@ -508,6 +508,30 @@ msgstr "Map order rejected."
 msgid "ui.dialogue.heading"
 msgstr "Conversations"
 
+msgid "ui.dialogue.contact"
+msgstr "Contact"
+
+msgid "ui.dialogue.contact_topics"
+msgstr "Topics from {name}"
+
+msgid "ui.dialogue.contact_empty"
+msgstr "No public topics or open conversations."
+
+msgid "ui.dialogue.contact_resume"
+msgstr "Resume {conversation} #{id}"
+
+msgid "ui.dialogue.ship_for_topic"
+msgstr "Ship for {topic}"
+
+msgid "ui.dialogue.choose_ship"
+msgstr "Choose a ship"
+
+msgid "ui.dialogue.no_controlled_ship"
+msgstr "No player-controlled ships available"
+
+msgid "ui.dialogue.cancel_ship"
+msgstr "Cancel ship selection"
+
 msgid "ui.dialogue.start_help"
 msgstr "Choose a conversation and each participant to begin."
 
@@ -525,6 +549,9 @@ msgstr "Participant: {role}"
 
 msgid "ui.dialogue.ship"
 msgstr "Ship {id}"
+
+msgid "ui.dialogue.ship_design_instance"
+msgstr "{name} (Ship {id})"
 
 msgid "ui.dialogue.station"
 msgstr "Station: {name}"
@@ -573,6 +600,9 @@ msgstr "Conversation updated."
 
 msgid "ui.dialogue.rejected"
 msgstr "Conversation could not be updated: {reason}"
+
+msgid "ui.dialogue.start_unavailable"
+msgstr "This conversation is unavailable right now."
 
 msgid "ui.dialogue.unavailable.source"
 msgstr "This action is not available to you."

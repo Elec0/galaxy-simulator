@@ -13,6 +13,7 @@ public partial class Main : Node
 	private const int MaximumRecentFacts = 32;
 	private const string PacingSpeedLadderResourcePath = "res://pacing-speeds.txt";
 	private const string DeviceLocalPreferenceDirectoryResourcePath = "user://preferences";
+	private bool _allowDebugDialoguePicker;
 
 	private CommandSource _player = null!;
 	private PrincipalId _playerPrincipalId;
@@ -83,13 +84,14 @@ public partial class Main : Node
 		PrincipalId playerPrincipalId,
 		CommandSource player,
 		IReadOnlyList<StaticGalaxyLayoutEntry>? galaxyLayout,
-		IReadOnlyDictionary<QualifiedContentKey, string> contentNames,
+		ResolvedContentSet content,
 		IReadOnlyList<QualifiedContentKey> cargoTypes)
 	{
 		_session = session;
 		_playerPrincipalId = playerPrincipalId;
 		_player = player;
-		_contentNames = contentNames;
+		_contentNames = ContentNames(content);
+		_allowDebugDialoguePicker = OS.IsDebugBuild() && content.PackageOrder.Contains(PreviewPackageId);
 		_knownCargoTypes = cargoTypes;
 		_map = GetNode<GalaxyMap>("GalaxyMap");
 		_map.ConfigureGalaxyLayout(galaxyLayout, _contentNames);
@@ -519,11 +521,12 @@ public partial class Main : Node
 		return UiLocalization.Text(message.Key, message.Arguments);
 	}
 
-	/// <summary>Passes the disclosed diagnostic identifiers to presentation without retaining the command or private cause.</summary>
+	/// <summary>Uses the same public start rejection in the status line and activity feed as in the dialogue dock.</summary>
 	private static (string Key, (string Name, object Value)[] Arguments) CommandOutcomeMessage(
 		CommandResultStatus status, string kind, CommandRejectionCode? rejection) => status == CommandResultStatus.Accepted
 			? ("ui.session.command_accepted", [("kind", kind)])
-			: ("ui.session.command_rejected", [("code", rejection?.Value ?? string.Empty)]);
+			: kind == StartDialogueCommand.CommandKind ? ("ui.dialogue.start_unavailable", [])
+				: ("ui.session.command_rejected", [("code", rejection?.Value ?? string.Empty)]);
 
 	private static string DescribeOrder(ShipOrderSnapshot order) => UiLocalization.Text("ui.session.order",
 		("status", OrderStatus(order.Status)), ("reason", OrderReason(order.Reason)),

@@ -8,6 +8,7 @@
       "fallback": "Station greeting",
       "references": [],
       "values": {
+        "playerContact": { "contactRoleId": "station" },
         "roles": [
           {
             "id": "station",
@@ -265,6 +266,7 @@
       "fallback": "First contact welcome",
       "references": [],
       "values": {
+        "playerContact": { "contactRoleId": "station" },
         "roles": [
           {
             "id": "station",
@@ -328,6 +330,7 @@
       "fallback": "Station channel bulletin",
       "references": [],
       "values": {
+        "playerContact": { "contactRoleId": "station" },
         "roles": [
           {
             "id": "station",
@@ -376,6 +379,7 @@
       "fallback": "Navigate to station",
       "references": [],
       "values": {
+        "playerContact": { "contactRoleId": "station", "playerShipRoleId": "ship" },
         "roles": [
           {
             "id": "ship",

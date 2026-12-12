@@ -268,7 +268,8 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         return GamePresentationSnapshotFactory.Create(world, request, facts,
             shipCoverage, sensorCoverage, deployables,
             CaptureVisibleCargo(), CaptureCargoCollectionProgress(), CaptureObservedStations(),
-            _runtime.CaptureDeployableActions(request.FocusedShipId, _playerCommandSource, deployables));
+            _runtime.CaptureDeployableActions(request.FocusedShipId, _playerCommandSource, deployables),
+            _authoredSaveContent?.Ships);
     }
 
     /// <summary>

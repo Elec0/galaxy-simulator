@@ -16,6 +16,7 @@ public sealed class DialogueContentTests
         Assert.True(result.IsSuccess, string.Join("; ", result.Diagnostics));
         Assert.Equal("a-greeting", result.Catalog!.Definitions[0].Key.LocalId.Value);
         DialogueDefinition definition = result.Catalog.Get(QualifiedContentKey.Create("test.dialogue", "dialogue", "greeting"));
+        Assert.Null(definition.PlayerContact);
         Assert.Equal(4, definition.Roles.Count);
         Assert.Equal(2, definition.Memories.Count);
         DialogueChoice choice = Assert.Single(definition.Nodes.Single(node => node.Id == "entry").Choices);
@@ -30,6 +31,129 @@ public sealed class DialogueContentTests
         Assert.True(result.Catalog.TryGet(definition.Key, out DialogueDefinition? found));
         Assert.Same(definition, found);
         Assert.False(result.Catalog.TryGet(QualifiedContentKey.Create("test.dialogue", "dialogue", "absent"), out _));
+    }
+
+    [Theory]
+    [InlineData("station", false)]
+    [InlineData("station", true)]
+    [InlineData("ship", true)]
+    public void LoadsDeclaredPlayerContactBindings(string kind, bool requiresPlayerShip)
+    {
+        JsonObject source = ContactDefinition(kind, requiresPlayerShip);
+
+        DialogueContentLoadResult result = DialogueContentLoader.Load(Catalog(source));
+
+        Assert.True(result.IsSuccess, string.Join("; ", result.Diagnostics));
+        DialogueDefinition definition = Assert.Single(result.Catalog!.Definitions);
+        Assert.Equal(new DialoguePlayerContact("respondent", requiresPlayerShip ? "actor" : null), definition.PlayerContact);
+    }
+
+    [Theory]
+    [InlineData("unknown-contact")]
+    [InlineData("principal-contact")]
+    [InlineData("unknown-player-ship")]
+    [InlineData("non-ship-actor")]
+    [InlineData("same-role")]
+    [InlineData("unbound-role")]
+    [InlineData("extra-property")]
+    public void RejectsPlayerContactDeclarationsThatCannotBindTheTopic(string invalid)
+    {
+        JsonObject source = ContactDefinition(invalid == "same-role" ? "ship" : "station", requiresPlayerShip: true);
+        JsonObject values = source["values"]!.AsObject();
+        JsonObject contact = values["playerContact"]!.AsObject();
+        switch (invalid)
+        {
+            case "unknown-contact": contact["contactRoleId"] = "absent"; break;
+            case "principal-contact": values["roles"]![0]!["acceptedKinds"] = new JsonArray("principal"); break;
+            case "unknown-player-ship": contact["playerShipRoleId"] = "absent"; break;
+            case "non-ship-actor": values["roles"]![1]!["acceptedKinds"] = new JsonArray("ship", "station"); break;
+            case "same-role": contact["playerShipRoleId"] = "respondent"; break;
+            case "unbound-role": contact.Remove("playerShipRoleId"); break;
+            case "extra-property": contact["implicitActor"] = true; break;
+        }
+
+        DialogueContentLoadResult result = DialogueContentLoader.Load(Catalog(source));
+
+        Assert.False(result.IsSuccess);
+        Assert.Null(result.Catalog);
+        ContentDiagnostic diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(invalid == "extra-property" ? ContentDiagnosticKind.UnknownProperty : ContentDiagnosticKind.InvalidValue, diagnostic.Kind);
+        Assert.StartsWith("$definition.values.playerContact", diagnostic.Path, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ProductionLoadAdmitsContactProfileWithDeclaredTopics()
+    {
+        using var package = new Package();
+        JsonObject zulu = ContactDefinition("ship", requiresPlayerShip: false);
+        zulu["id"] = "zulu";
+        package.Add(zulu);
+        JsonObject alpha = ContactDefinition("ship", requiresPlayerShip: false);
+        alpha["id"] = "alpha";
+        package.Add(alpha);
+        const string target = "galaxy-command.core/ship-design/starter-ship";
+        package.Add(ContactProfile(target, "galaxy-command.core/dialogue/zulu", "galaxy-command.core/dialogue/alpha"));
+
+        StaticNewGameLoadResult result = package.Load(1);
+
+        Assert.True(result.IsSuccess, string.Join("; ", result.Diagnostics));
+        DialogueDefinitionCatalog catalog = result.Setup!.DialogueDefinitions;
+        Assert.True(catalog.TryGetContactProfile(QualifiedContentKey.Parse(target), out DialogueContactProfile? profile));
+        Assert.Collection(profile.Topics,
+            topic => Assert.Equal("zulu", topic.Key.LocalId.Value),
+            topic => Assert.Equal("alpha", topic.Key.LocalId.Value));
+        Assert.Same(catalog.Get(profile.Topics[0].Key), profile.Topics[0]);
+    }
+
+    [Theory]
+    [InlineData("unknown-field", ContentDiagnosticKind.UnknownProperty, "extra")]
+    [InlineData("absent-target", ContentDiagnosticKind.UnresolvedReference, "target")]
+    [InlineData("wrong-target-kind", ContentDiagnosticKind.InvalidValue, "target")]
+    [InlineData("undeclared-target", ContentDiagnosticKind.UnresolvedReference, "target")]
+    [InlineData("duplicate-target", ContentDiagnosticKind.IdentityCollision, "target")]
+    [InlineData("malformed-topic", ContentDiagnosticKind.InvalidValue, "topics[0]")]
+    [InlineData("absent-topic", ContentDiagnosticKind.UnresolvedReference, "topics[0]")]
+    [InlineData("undeclared-topic", ContentDiagnosticKind.UnresolvedReference, "topics[0]")]
+    [InlineData("duplicate-topic", ContentDiagnosticKind.IdentityCollision, "topics[1]")]
+    [InlineData("no-contact-role", ContentDiagnosticKind.InvalidValue, "topics[0]")]
+    [InlineData("incompatible-topic", ContentDiagnosticKind.InvalidValue, "topics[0]")]
+    public void RejectsInvalidContactProfilesWithoutPublishingADialogueCatalog(
+        string invalid, ContentDiagnosticKind kind, string property)
+    {
+        const string target = "test.dialogue/station/relay";
+        const string topicKey = "test.dialogue/dialogue/contact-topic";
+        JsonObject station = JsonNode.Parse("""{"kind":"station","id":"relay","fallback":"Relay","references":[],"values":{}}""")!.AsObject();
+        JsonObject topic = ContactDefinition(invalid == "incompatible-topic" ? "ship" : "station", requiresPlayerShip: false);
+        JsonObject profile = ContactProfile(invalid switch
+        {
+            "absent-target" => "test.dialogue/station/missing",
+            "wrong-target-kind" => topicKey,
+            _ => target,
+        }, invalid == "absent-topic" ? "test.dialogue/dialogue/missing" : topicKey);
+        var definitions = new List<JsonObject> { station, topic, profile };
+
+        switch (invalid)
+        {
+            case "unknown-field": profile["values"]!["extra"] = true; break;
+            case "undeclared-target": profile["references"]!.AsArray().RemoveAt(0); break;
+            case "duplicate-target":
+                JsonObject duplicate = (JsonObject)profile.DeepClone();
+                duplicate["id"] = "second-profile";
+                definitions.Add(duplicate);
+                break;
+            case "malformed-topic": profile["values"]!["topics"]![0] = "bad-key"; break;
+            case "undeclared-topic": profile["references"]!.AsArray().RemoveAt(1); break;
+            case "duplicate-topic": profile["values"]!["topics"]!.AsArray().Add(topicKey); break;
+            case "no-contact-role": topic["values"]!.AsObject().Remove("playerContact"); break;
+        }
+
+        DialogueContentLoadResult result = DialogueContentLoader.Load(Catalog([.. definitions]));
+
+        Assert.False(result.IsSuccess);
+        Assert.Null(result.Catalog);
+        ContentDiagnostic diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(kind, diagnostic.Kind);
+        Assert.Equal("$definition.values." + property, diagnostic.Path);
     }
 
     [Theory]
@@ -152,6 +276,39 @@ public sealed class DialogueContentTests
             {"id":"notice","segments":[],"choices":[],"automaticTransition":{"kind":"complete","outcomeId":"done"}}]}}
         """)!.AsObject();
 
+    private static JsonObject ContactDefinition(string kind, bool requiresPlayerShip)
+    {
+        var roles = new JsonArray(new JsonObject { ["id"] = "respondent", ["acceptedKinds"] = new JsonArray(kind) });
+        var contact = new JsonObject { ["contactRoleId"] = "respondent" };
+        if (requiresPlayerShip)
+        {
+            roles.Add(new JsonObject { ["id"] = "actor", ["acceptedKinds"] = new JsonArray("ship") });
+            contact["playerShipRoleId"] = "actor";
+        }
+
+        JsonObject source = JsonNode.Parse("""
+            {"kind":"dialogue","id":"contact-topic","fallback":"Contact topic","references":[],"values":{
+              "initialNodeId":"entry","repeatability":"repeatable","startConditions":[],"memories":[],
+              "nodes":[{"id":"entry","segments":[],"choices":[],"automaticTransition":{"kind":"complete","outcomeId":"done"}}]}}
+            """)!.AsObject();
+        source["values"]!["roles"] = roles;
+        source["values"]!["playerContact"] = contact;
+        return source;
+    }
+
+    private static JsonObject ContactProfile(string target, params string[] topics) => new()
+    {
+        ["kind"] = "contact-profile",
+        ["id"] = "profile",
+        ["fallback"] = "Contact profile",
+        ["references"] = new JsonArray([JsonValue.Create(target), .. topics.Select(topic => JsonValue.Create(topic))]),
+        ["values"] = new JsonObject
+        {
+            ["target"] = target,
+            ["topics"] = new JsonArray(topics.Select(topic => JsonValue.Create(topic)).ToArray()),
+        },
+    };
+
     private sealed class Package : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"galaxy-dialogue-content-{Guid.NewGuid():N}");
@@ -169,7 +326,8 @@ public sealed class DialogueContentTests
             string path = Path.Combine(_root, "definitions.json");
             JsonObject document = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
             JsonArray definitions = document["definitions"]!.AsArray();
-            JsonNode? previous = definitions.FirstOrDefault(value => value!["kind"]!.GetValue<string>() == "dialogue");
+            JsonNode? previous = definitions.FirstOrDefault(value =>
+                JsonNode.DeepEquals(value!["kind"], definition["kind"]) && JsonNode.DeepEquals(value["id"], definition["id"]));
             if (previous is not null) definitions.Remove(previous);
             definitions.Add(definition.DeepClone());
             File.WriteAllText(path, document.ToJsonString());

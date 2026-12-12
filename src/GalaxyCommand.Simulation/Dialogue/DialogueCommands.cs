@@ -5,8 +5,10 @@ namespace GalaxyCommand.Simulation;
 /// <summary>Explicit dialogue initiation through ordinary session command admission.</summary>
 public sealed record StartDialogueCommand : GameplayCommand
 {
+    public const string CommandKind = "dialogue.start";
+
     /// <summary>Copies structural role bindings; definition compatibility and existence are checked at admission.</summary>
-    public StartDialogueCommand(QualifiedContentKey definitionKey, IEnumerable<DialogueParticipantBinding> bindings) : base("dialogue.start")
+    public StartDialogueCommand(QualifiedContentKey definitionKey, IEnumerable<DialogueParticipantBinding> bindings) : base(CommandKind)
     {
         ArgumentNullException.ThrowIfNull(definitionKey);
         ArgumentNullException.ThrowIfNull(bindings);

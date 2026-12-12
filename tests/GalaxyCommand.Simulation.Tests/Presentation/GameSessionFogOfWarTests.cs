@@ -25,6 +25,7 @@ public sealed class GameSessionFogOfWarTests
             presentation.World.Ships.Single(ship => ship.Id == new ShipId(2)));
         Assert.Equal(GameSessionTestFixture.Position(10_000, 0), contact.Position);
         Assert.Equal(new PrincipalId(2), contact.PrincipalId);
+        Assert.Null(contact.DefinitionKey);
         Assert.Null(contact.OwnedDetail);
         Assert.Equal(contact, Assert.IsType<GameObservedShipSnapshot>(presentation.Selection.FocusedShip));
         Assert.NotNull(Assert.IsType<GameObservedShipSnapshot>(presentation.World.Ships[0]).OwnedDetail);

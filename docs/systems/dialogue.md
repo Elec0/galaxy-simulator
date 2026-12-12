@@ -8,10 +8,8 @@ Dialogue needs to remain coherent while the galaxy continues to run, survive
 save and load, submit ordinary gameplay intent, and present localized authored
 text without making Godot or rendered prose authoritative.
 
-This document completes the design work approved by the project owner for
-`TASK-016`. `TASK-065` owns implementation.
-
-**Decision status:** Accepted by the project owner.
+`TASK-016` defines the dialogue system, and `TASK-065` implements its runtime
+and dock. The project owner also approved the Contact flow in `TASK-125`.
 
 ## Decisions at a glance
 
@@ -20,6 +18,7 @@ This document completes the design work approved by the project owner for
 | What owns dialogue state? | The authoritative game session owns live conversation identity, participant bindings, current node, offered choices, memory, consequences, and lifecycle. |
 | What does Godot own? | Foreground selection, layout, focus, scrolling, animation, resolved localized text, and other disposable interaction state. |
 | Who may be a respondent? | A ship, station, or principal through an explicit typed participant reference. |
+| How does the player start a conversation? | Inspect a ship or station and open Contact. Choose one of its authored topics or resume an existing conversation with that contact. |
 | Can dialogue appear to come from a named person? | Yes. A segment may carry optional authored speaker-attribution text, but that text does not create a simulated person. |
 | How is dialogue authored? | As immutable definitions with stable node, choice, participant-role, memory, condition, transition, and presentation identities. |
 | How many conversations may exist? | Multiple conversations may be active or suspended, but Godot presents at most one in the foreground. |
@@ -105,6 +104,24 @@ The definition's `values` object requires these fields:
 | `startConditions` | Explicit array of the conditions described below; an empty array imposes no additional condition. |
 | `nodes` | Array of nodes with stable `id`, `segments`, and `choices`. |
 
+An optional `playerContact` object declares `contactRoleId` and, when the
+topic needs a separate acting ship, `playerShipRoleId`. The contact role
+accepts ships, stations, or both. The player ship role accepts only ships.
+The roles must be distinct and cover every required participant in the
+definition so the client can construct a complete binding. The declaration
+describes how to bind a topic that an authored Contact profile offers.
+Definitions without this declaration can still be initiated by trusted command
+sources.
+
+A `contact-profile` definition attaches public topics to one qualified
+`ship-design` or `station` definition. Its `values` contain a `target` key and
+an ordered `topics` array of qualified dialogue keys. Declare the target and
+topic keys in `references`. Each target has at most one profile, and all
+currently observed contacts of that design share its topic order. Each topic
+must declare a contact role that accepts the target kind. Profile associations
+can be added to an installed package without changing a saved conversation's
+graph, bindings, or outcome.
+
 Every segment requires `id`, nonnegative integral `order`, and `text`, and may
 carry `speaker` using the same text contract. Every choice requires `id`,
 nonnegative integral `order`, `label`, `transition`, `repeatability`,
@@ -165,10 +182,38 @@ sources may also request a conversation through the same admission boundary.
 Admission validates the definition, participant bindings, repeatability, and
 current start conditions before allocating or publishing an instance.
 
-The owner approved an interim Godot initiation flow: select a loaded definition
-and explicitly bind each required role from player-visible ships, stations, and
-public principals, then submit the normal start command. This is a temporary
-interaction, with its eventual replacement owned by `TASK-125`.
+### Player Contact flow
+
+1. Inspect a ship or station on the map or in the map records list. Show
+   **Contact** when the entity is currently observed and its definition has an
+   authored Contact profile. Reachability follows live observation across
+   systems. A stale or confirmed-missing observation does not offer Contact.
+2. Open the existing conversation dock with the contact's name, its authored
+   topics, and any unresolved conversations with it. The player explicitly
+   chooses a topic even when it is the only one. Show **Resume** for an existing
+   conversation and keep access to it from the pending list. Match its saved
+   contact role to the inspected target. Open active conversations locally and
+   submit the normal resume command for suspended conversations.
+3. Bind the inspected contact to the authored contact role. If the topic also
+   needs a player-controlled ship, show the focused eligible ship by name and
+   allow the player to change it. If there is no eligible focused ship, prompt
+   for one. The player sees participant names and topic labels.
+4. Submit the topic using the ordinary start command with the selected stable
+   bindings. Admission checks current state, including changes since the dock
+   opened. Starting or resuming a conversation follows the existing foreground
+   and pacing rules. Opening Contact by itself leaves pacing unchanged.
+
+Reveal, disable, and explain topics using only player-visible facts and authored
+public topic associations. Evaluate authoritative start conditions at command
+admission. Start rejections use the same general unavailable message in the
+dock, command status, and activity feed. The role declarations guide presentation
+and binding. Command admission and saved conversation compatibility use the
+authoritative graph and roles.
+
+The interim picker is available in debug builds with the development preview
+package for fixtures without Contact role declarations. Trusted initiation
+continues to use the typed start command, including for definitions with
+principal roles.
 
 The approved dialogue surface is a docked panel beside the map. It keeps a
 pending list, speaker and line presentation, ordered response buttons, and Close,
@@ -185,8 +230,14 @@ command boundary rather than creating dialogue state directly.
 ## Development-preview conversations
 
 The preview has three player-owned stations: Aster Relay, Borealis Harbor, and
-Cinder Beacon. In the docked panel, open "Start conversation", select a
-conversation, and choose each required participant explicitly.
+Cinder Beacon. Inspect one on the map or in the map records list and choose
+"Contact" to open its topics in the conversation dock. The inspected station is
+bound to the selected topic. Eligibility is checked through ordinary command
+admission when the topic is submitted. The topic list uses the authored preview
+definitions and their explicit roles. The preview navigation topic exercises
+dialogue command consequences. Player-facing navigation topics should use
+dialogue when the exchange itself matters, such as requesting clearance or
+accepting an escort.
 
 - "Station greeting" offers an introduction, a repeat greeting after that
   introduction, and an unconditional channel check. Introduction memory belongs
@@ -195,13 +246,14 @@ conversation, and choose each required participant explicitly.
   leaves a pending conversation to resume; starting it again is rejected.
 - "Station channel bulletin" displays bold, italic, and underline text and
   completes without requiring a response or pausing the simulation.
-- "Navigate to station" requires both a ship and a station. "Set course for this
-  station" submits the ordinary replacement move order, then waits for a separate
-  acknowledgement. A same-system pair such as the Aster courier and Aster Relay
-  provides a short visible movement check.
+- "Navigate to station" preselects the focused ship when the player controls
+  it. The dock lets the player confirm it or choose another controlled ship.
+  "Set course for this station" submits the ordinary replacement move order,
+  then waits for a separate acknowledgement. A same-system pair such as the
+  Aster courier and Aster Relay provides a short visible movement check.
 
-These are basic code-path exercises through the interim initiation flow, with
-no station modules, material stock, or economic providers.
+These conversations exercise the development preview without station modules,
+material stock, or economic providers.
 
 ## Participants and apparent speakers
 

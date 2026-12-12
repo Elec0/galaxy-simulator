@@ -19,15 +19,17 @@ public sealed class DialogueContentLoadResult
 /// <summary>Interprets format-neutral authored dialogue through the same admission path for CLI and new games.</summary>
 public static class DialogueContentLoader
 {
-    /// <summary>Validates every selected dialogue definition, including unreferenced definitions, before publishing any catalog.</summary>
+    internal const string ContactProfileKind = "contact-profile";
+
+    /// <summary>Validates selected dialogue definitions and contact profiles before publishing any catalog.</summary>
     public static DialogueContentLoadResult Load(ResolvedContentCatalog content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var definitions = new List<DialogueDefinition>();
+        var definitions = new Dictionary<QualifiedContentKey, DialogueDefinition>();
         var diagnostics = new List<ContentDiagnostic>();
         foreach (ContentDefinitionSource definition in content.Definitions.Values.Where(value => value.Key.ContentKind.Value == "dialogue"))
         {
-            try { definitions.Add(DialogueContentReader.Read(definition)); }
+            try { definitions.Add(definition.Key, DialogueContentReader.Read(definition)); }
             catch (DialogueContentReadException failure)
             {
                 diagnostics.Add(new(failure.Kind, definition.Key.ToString(), failure.Path, failure.Message));
@@ -39,7 +41,25 @@ public static class DialogueContentLoader
                     "The dialogue graph, participant references, memory, or presentation contract is invalid."));
             }
         }
-        return diagnostics.Count == 0 ? new(new DialogueDefinitionCatalog(definitions), []) : new(null, diagnostics);
+        // Profiles resolve against admitted dialogue definitions. Report malformed graphs before dependent profile errors.
+        if (diagnostics.Count != 0) return new(null, diagnostics);
+
+        var profiles = new Dictionary<QualifiedContentKey, DialogueContactProfile>();
+        foreach (ContentDefinitionSource source in content.Definitions.Values.Where(value => value.Key.ContentKind.Value == ContactProfileKind))
+        {
+            try
+            {
+                (QualifiedContentKey target, DialogueContactProfile profile) = DialogueContentReader.ReadContactProfile(source, content, definitions);
+                if (!profiles.TryAdd(target, profile))
+                    diagnostics.Add(new(ContentDiagnosticKind.IdentityCollision, source.Key.ToString(), "$definition.values.target",
+                        "A ship or station definition can have only one contact profile."));
+            }
+            catch (DialogueContentReadException failure)
+            {
+                diagnostics.Add(new(failure.Kind, source.Key.ToString(), failure.Path, failure.Message));
+            }
+        }
+        return diagnostics.Count == 0 ? new(new DialogueDefinitionCatalog(definitions.Values, profiles), []) : new(null, diagnostics);
     }
 }
 
@@ -56,7 +76,7 @@ internal static class DialogueContentReader
     internal static DialogueDefinition Read(ContentDefinitionSource source)
     {
         var value = new Reader(source.Values, "$definition.values",
-            ["roles", "nodes", "initialNodeId", "repeatability", "startConditions", "memories"]);
+            ["roles", "nodes", "initialNodeId", "repeatability", "startConditions", "memories"], ["playerContact"]);
         DialogueParticipantRole[] roles = value.Array("roles", item =>
         {
             Reader role = item.Object(["id", "acceptedKinds"]);
@@ -68,8 +88,59 @@ internal static class DialogueContentReader
             Reader memory = item.Object(["id", "scope"]);
             return new DialogueMemoryDeclaration(memory.Text("id"), Scope(memory.Field("scope")));
         });
-        return new DialogueDefinition(source.Key, roles, value.Array("nodes", ReadNode), value.Text("initialNodeId"),
-            Repeatability(value.Field("repeatability")), value.Array("startConditions", ReadCondition), memories);
+        Value? contact = value.Optional("playerContact");
+        DialoguePlayerContact? playerContact = contact is null ? null : ReadPlayerContact(contact);
+        try
+        {
+            return new DialogueDefinition(source.Key, roles, value.Array("nodes", ReadNode), value.Text("initialNodeId"),
+                Repeatability(value.Field("repeatability")), value.Array("startConditions", ReadCondition), memories, playerContact);
+        }
+        catch (ArgumentException failure) when (contact is not null && failure.ParamName == nameof(playerContact))
+        {
+            throw contact.Invalid("Player contact roles must resolve, accept the appropriate participants, and cover every binding.");
+        }
+    }
+
+    private static DialoguePlayerContact ReadPlayerContact(Value item)
+    {
+        Reader contact = item.Object(["contactRoleId"], ["playerShipRoleId"]);
+        return new(contact.Text("contactRoleId"), contact.Optional("playerShipRoleId")?.Text());
+    }
+
+    /// <summary>Resolves a public topic list against a single design and checks that every topic accepts that contact kind.</summary>
+    internal static (QualifiedContentKey Target, DialogueContactProfile Profile) ReadContactProfile(ContentDefinitionSource source,
+        ResolvedContentCatalog content, Dictionary<QualifiedContentKey, DialogueDefinition> definitions)
+    {
+        var profile = new Reader(source.Values, "$definition.values", ["target", "topics"]);
+        Value targetValue = profile.Field("target");
+        QualifiedContentKey target = targetValue.DefinitionKey();
+        DialogueParticipantKind targetKind = target.ContentKind.Value switch
+        {
+            "ship-design" => DialogueParticipantKind.Ship,
+            "station" => DialogueParticipantKind.Station,
+            _ => throw targetValue.Invalid("A contact profile target must be a ship or station definition."),
+        };
+        var references = source.References.ToHashSet();
+        if (!references.Contains(target) || !content.Definitions.ContainsKey(target))
+            throw new DialogueContentReadException(ContentDiagnosticKind.UnresolvedReference, targetValue.Path,
+                "The contact profile target must be a declared reference to an existing definition.");
+
+        var seenTopics = new HashSet<QualifiedContentKey>();
+        DialogueDefinition[] topics = profile.Array("topics", item =>
+        {
+            QualifiedContentKey key = item.DefinitionKey();
+            if (key.ContentKind.Value != "dialogue") throw item.Invalid("A contact topic must reference a dialogue definition.");
+            if (!seenTopics.Add(key)) throw new DialogueContentReadException(ContentDiagnosticKind.IdentityCollision, item.Path,
+                "A contact profile can offer a topic only once.");
+            if (!references.Contains(key) || !definitions.TryGetValue(key, out DialogueDefinition? topic))
+                throw new DialogueContentReadException(ContentDiagnosticKind.UnresolvedReference, item.Path,
+                    "A contact topic must be a declared reference to an existing dialogue definition.");
+            if (topic.PlayerContact is not { } contact || !topic.Roles.Any(role =>
+                role.Id == contact.ContactRoleId && role.AcceptedKinds.Contains(targetKind)))
+                throw item.Invalid("The topic must declare a player contact role that accepts the profile's target kind.");
+            return topic;
+        });
+        return (target, new DialogueContactProfile(topics));
     }
 
     /// <summary>Admits explicitly ordered segments and responses with no inferred acknowledgement or timing behavior.</summary>
@@ -181,6 +252,13 @@ internal static class DialogueContentReader
         internal string Text() => Content is ContentStringValue text ? text.Value : throw Invalid("A string value is required.");
         internal decimal Number() => Content is ContentNumberValue number ? number.Value : throw Invalid("A numeric value is required.");
         internal bool Boolean() => Content is ContentBooleanValue boolean ? boolean.Value : throw Invalid("A boolean value is required.");
+
+        /// <summary>Reads the portable content identity and retains its authored path when parsing fails.</summary>
+        internal QualifiedContentKey DefinitionKey()
+        {
+            try { return QualifiedContentKey.Parse(Text()); }
+            catch (ArgumentException) { throw Invalid("A qualified definition key is required."); }
+        }
 
         /// <summary>Requires an exactly represented nonnegative unsigned integer.</summary>
         internal ulong UInt64()

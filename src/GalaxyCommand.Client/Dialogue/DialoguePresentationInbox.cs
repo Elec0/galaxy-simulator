@@ -6,7 +6,11 @@ namespace GalaxyCommand.Client;
 /// <summary>Disposable display data combining live dialogue with retained completed informational output.</summary>
 public sealed record DialogueDisplayConversation(DialogueConversationId Id, QualifiedContentKey DefinitionKey,
     bool IsSuspended, bool ResponseRequired, bool IsCompleted,
-    IReadOnlyList<DialogueSegment> Segments, IReadOnlyList<DialogueChoiceSnapshot> Choices);
+    IReadOnlyList<DialogueSegment> Segments, IReadOnlyList<DialogueChoiceSnapshot> Choices)
+{
+    /// <summary>The declared contact for a live conversation that can be opened from Contact.</summary>
+    public DialogueParticipant? Contact { get; init; }
+}
 
 /// <summary>
 /// Retains a bounded suffix of disclosure-safe completed informational dialogue.
@@ -17,7 +21,7 @@ public sealed class DialoguePresentationInbox
 {
     private readonly int _maximumCompleted;
     private readonly Dictionary<DialogueConversationId, (ulong Sequence, DialogueDisplayConversation View)> _completed = [];
-    private DialogueConversationSnapshot[] _live = [];
+    private DialogueDisplayConversation[] _live = [];
     private ulong _lastFactSequence;
 
     /// <summary>Sets the positive maximum number of retained completed notices; live conversations remain session-owned.</summary>
@@ -40,7 +44,7 @@ public sealed class DialoguePresentationInbox
         ArgumentNullException.ThrowIfNull(live);
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(definitions);
-        _live = live.ToArray();
+        _live = live.Select(entry => ProjectLive(entry, definitions)).ToArray();
         if (facts.CursorGap) _completed.Clear();
         foreach (GamePresentationFactEnvelope envelope in facts.Facts.OrderBy(fact => fact.Sequence.Value))
         {
@@ -71,11 +75,22 @@ public sealed class DialoguePresentationInbox
     /// <summary>Publishes independent immutable collections in authoritative creation order.</summary>
     private void PublishEntries()
     {
-        DialogueDisplayConversation[] live = _live.Select(entry => new DialogueDisplayConversation(entry.Id, entry.DefinitionKey,
-            entry.Status == DialogueConversationStatus.Suspended, entry.ResponseRequired, false,
-            Array.AsReadOnly(entry.Segments.ToArray()), Array.AsReadOnly(entry.Choices.ToArray()))).ToArray();
-        var liveIds = live.Select(entry => entry.Id).ToHashSet();
-        Entries = Array.AsReadOnly(live.Concat(_completed.Where(pair => !liveIds.Contains(pair.Key)).Select(pair => pair.Value.View))
+        var liveIds = _live.Select(entry => entry.Id).ToHashSet();
+        Entries = Array.AsReadOnly(_live.Concat(_completed.Where(pair => !liveIds.Contains(pair.Key)).Select(pair => pair.Value.View))
             .OrderBy(entry => entry.Id.Value).ToArray());
+    }
+
+    /// <summary>Copies the live view and retains only the explicitly authored contact role for matching.</summary>
+    private static DialogueDisplayConversation ProjectLive(DialogueConversationSnapshot entry, DialogueDefinitionCatalog definitions)
+    {
+        DialogueParticipant? contact = definitions.TryGet(entry.DefinitionKey, out DialogueDefinition? definition)
+            && definition.PlayerContact is { } declaration
+                ? entry.Bindings.Items.FirstOrDefault(binding => binding.RoleId == declaration.ContactRoleId)?.Participant
+                : null;
+        return new(entry.Id, entry.DefinitionKey, entry.Status == DialogueConversationStatus.Suspended,
+            entry.ResponseRequired, false, Array.AsReadOnly(entry.Segments.ToArray()), Array.AsReadOnly(entry.Choices.ToArray()))
+        {
+            Contact = contact,
+        };
     }
 }

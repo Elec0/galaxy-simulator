@@ -28,13 +28,13 @@ internal static class GameplayContentFingerprint
         return Convert.ToHexString(SHA256.HashData(buffer.GetBuffer().AsSpan(0, (int)buffer.Length))).ToLowerInvariant();
     }
 
-    /// <summary>Projects the authored dialogue paths that affect continuation under the dialogue checkpoint contract.</summary>
+    /// <summary>Retains fields that affect continuation. Player contact roles guide the UI when starting new conversations.</summary>
     private static ContentObjectValue ProjectDialogueGameplay(ContentObjectValue values) =>
-        MapObjectArray(values, "nodes", node =>
+        MapObjectArray(WithoutProperty(values, "playerContact"), "nodes", node =>
             MapObjectArray(WithoutProperty(node, "segments"), "choices", choice => WithoutProperty(choice, "label")));
 
     private static ContentObjectValue WithoutProperty(ContentObjectValue value, string property) =>
-        new(value.Properties.Where(item => item.Key != property));
+        value.Properties.ContainsKey(property) ? new(value.Properties.Where(item => item.Key != property)) : value;
 
     /// <summary>Projects objects only at the named path, retaining other values for the owning domain validator.</summary>
     private static ContentObjectValue MapObjectArray(

@@ -79,6 +79,7 @@ public partial class Main
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         content.AddChild(_mapAnnouncement);
+        ConfigureContactAction(content);
         if (!AccessibilityServer.IsSupported() && DisplayServer.GetName() != "headless")
             GD.PrintErr("The platform accessibility bridge is unavailable for the semantic map.");
     }
@@ -159,6 +160,7 @@ public partial class Main
         SynchronizeMapTree(groups, inspected?.Identity, lost);
         _lastInspectedRecord = inspected;
         _lastInspectedSystem = system;
+        RefreshContactInspection();
     }
 
     /// <summary>Retains native rows during state changes and moves keyboard focus by identity after structural changes.</summary>
