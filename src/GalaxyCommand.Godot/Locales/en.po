@@ -1105,6 +1105,9 @@ msgstr "#{sequence} Ship motion changed"
 msgid "ui.activity.order"
 msgstr "#{sequence} Ship order changed"
 
+msgid "ui.activity.order_failed"
+msgstr "Ship {ship}: {kind} order failed. {reason}."
+
 msgid "ui.activity.sensor"
 msgstr "#{sequence} Sensor observation changed"
 
@@ -1119,6 +1122,21 @@ msgstr "#{sequence} Relationship changed"
 
 msgid "ui.activity.update"
 msgstr "#{sequence} New activity"
+
+msgid "ui.order.kind.move"
+msgstr "move"
+
+msgid "ui.order.kind.deploysensor"
+msgstr "sensor deployment"
+
+msgid "ui.order.kind.pickupsensor"
+msgstr "sensor pickup"
+
+msgid "ui.order.kind.collectcargoobject"
+msgstr "cargo collection"
+
+msgid "ui.order.kind.collectcargofield"
+msgstr "cargo field collection"
 
 msgid "ui.order.status.queued"
 msgstr "Queued"

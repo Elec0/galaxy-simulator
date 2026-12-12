@@ -119,6 +119,13 @@ func select_option(control: OptionButton, prefix: String) -> bool:
             return true
     return check(false, "Missing option %s" % prefix)
 
+func activity_has_order_failure(order_name: String, reason: String) -> bool:
+    var records: ItemList = main.get_node(STATUS + "ActivityRecords")
+    for index in range(records.item_count):
+        var row := records.get_item_text(index).to_lower()
+        if order_name in row and "order failed" in row and reason in row: return true
+    return false
+
 func start_scenario(scenario_name: String) -> bool:
     TranslationServer.set_locale("en")
     main = load("res://Scenes/Main.tscn").instantiate()
@@ -379,6 +386,20 @@ func verify_out_of_range_approach(pause: Button) -> bool:
         and find_record(tree.get_root(), "Satellite,", "current") == null and options(items, "Satellite").size() == 2,
         "Out-of-range placement must admit an approach order and leave the inventory untouched while paused"): return false
 
+    # Both orders can reference the same exact item until the first one executes.
+    if not select_option(placement, "Append"): return false
+    await activate(begin)
+    await type_coordinate(x_field, "2600")
+    await type_coordinate(y_field, "-40")
+    await activate(confirm)
+    if not check(status.text.contains("sensor.deploy accepted") and status.text.contains("QUEUE 1")
+        and not activity_has_order_failure("deployment", "required item is unavailable"),
+        "The second deployment must be accepted before the item is consumed"): return false
+
+    var activity: Button = main.get_node(HEADER + "ActivityFeed")
+    await activate(activity)
+    if not check(activity.text == "Activity", "Reviewing Activity must acknowledge the command receipts before advancing"): return false
+
     var presets: Container = main.get_node(STATUS + "PacingControls/Presets")
     var fast: Button = presets.get_child(presets.get_child_count() - 1)
     fast.emit_signal("pressed")
@@ -388,13 +409,49 @@ func verify_out_of_range_approach(pause: Button) -> bool:
     while Time.get_ticks_msec() < deadline:
         await process_frame
         satellite = find_record(tree.get_root(), "Satellite,", "current")
-        if satellite != null: break
+        if satellite != null and status.text.contains("QUEUE 0"): break
     if pause.text == "Pause": pause.emit_signal("pressed")
-    if not check(satellite != null and options(items, "Satellite").size() == 1,
-        "Advancing an approach must deploy automatically and consume exactly one item"): return false
+    if not check(satellite != null and options(items, "Satellite").size() == 1 and status.text.contains("QUEUE 0"),
+        "Advancing the approach must deploy once, consume exactly one item, and resolve both orders"): return false
+    await settle()
+    if not check(activity_has_order_failure("deployment", "required item is unavailable") and activity.text == "Activity (new)",
+        "An accepted deployment that later fails must show its localized reason and mark Activity unread"): return false
     await inspect_record(satellite)
     return check(inspector.text.contains("Aster (2,600, -40)"),
         "Approach must preserve the fixed destination even though the acting ship moved. Inspector: " + inspector.text)
+
+func verify_queued_pickup_failure(pause: Button) -> bool:
+    await inspect_record(find_record(tree.get_root(), "Ship 1,"))
+    var recenter: Button = main.get_node(HEADER + "Recenter")
+    recenter.emit_signal("pressed")
+    await settle()
+    var map: Control = main.get_node("GalaxyMap")
+    await click_map(map.get_global_rect().get_center() + Vector2(120, 0), MOUSE_BUTTON_RIGHT)
+    if not check(status.text.contains("ship.move accepted"), "A move must hold both pickup orders while paused"): return false
+
+    await inspect_record(find_record(tree.get_root(), "Satellite,", "current"))
+    if not select_option(placement, "Append"): return false
+    for queue_size in [1, 2]:
+        await activate(pickup)
+        if not check(status.text.contains("sensor.pickup accepted") and status.text.contains("QUEUE %d" % queue_size),
+            "Both pickup orders must be accepted while the target remains available"): return false
+
+    var activity: Button = main.get_node(HEADER + "ActivityFeed")
+    await activate(activity)
+    if not check(activity.text == "Activity", "Reviewing Activity must acknowledge the pickup receipts before advancing"): return false
+
+    pause.emit_signal("pressed")
+    var deadline := Time.get_ticks_msec() + 8000
+    while Time.get_ticks_msec() < deadline:
+        await process_frame
+        if find_record(tree.get_root(), "Satellite,", "current") == null and status.text.contains("QUEUE 0"): break
+    if pause.text == "Pause": pause.emit_signal("pressed")
+    if not check(find_record(tree.get_root(), "Satellite,", "current") == null and options(items, "Satellite").size() == 2
+        and status.text.contains("QUEUE 0"), "The first pickup must recover one item and invalidate the second order"): return false
+
+    await settle()
+    return check(activity_has_order_failure("pickup", "target removed") and activity.text == "Activity (new)",
+        "An accepted pickup that loses its target must show its localized reason and mark Activity unread")
 
 func run():
     if not check(ProjectSettings.get_setting("application/config/use_custom_user_dir", false),
@@ -419,5 +476,6 @@ func run():
         if not await verify_pointer_deploy_and_pickup("Aster", Vector2i(-100, -40), false): return
         if not await verify_coordinate_draft_and_queue(): return
         if not await verify_out_of_range_approach(pause): return
-        print("PASS: pointer and keyboard deployment, controller pickup, exact items and positions, approach, replace, append, and draft cancellation")
+        if not await verify_queued_pickup_failure(pause): return
+        print("PASS: pointer and keyboard deployment, controller pickup, exact items and positions, approach, replace, append, draft cancellation, and Activity failure reasons")
     quit(0)

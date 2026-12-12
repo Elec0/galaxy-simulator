@@ -25,7 +25,7 @@ source of detailed scope and acceptance criteria.
 | Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-067` added save-envelope display names. `TASK-049` completed the application shell and minimal map design, including public static topology and presentation-only galaxy coordinates. `TASK-077` delivered the desktop save flows, shell, and map. | `TASK-076` owns nonpublic topology and connector discovery, and `TASK-132` owns map coverage geometry. |
 | One-shot group commands | `TASK-033` completed the authoritative explicit-selection move and current-order cancellation boundary, including the initial formation resolver and Godot selection handoff. | `TASK-086` owns any later persistent group or fleet identity and lifecycle. |
 | Inventory and economy | `TASK-041` designed generalized inventory and cargo, and `TASK-069` completed its compatible implementation. Trade uses Credits as the single unified currency. | `TASK-068` completed the [equipment and ship-slot design](systems/equipment-and-ship-slots.md); `TASK-099` owns implementation. `TASK-055` owns trade balance, pricing, and settlement design. |
-| Spatial interaction, sensors, and deployables | `TASK-019` completed moving-ship interaction design. `TASK-020` completed fog-of-war design. `TASK-074` completed the deployable, inventory, lifecycle, and sensor-handoff contract; `TASK-075` completed deployment and pickup range and action-order design. `TASK-095` completed deployable runtime, range orders, committed observation inputs and checkpoint continuity; `TASK-106` completed independent ship-definition retention. `TASK-087` completed the shared system-local coordinate-scale and motion-resolution design, while `TASK-089` and `TASK-090` completed ship thrust and maneuver-kinematics design and implementation. `TASK-071` completed shared interaction discovery, timing, deterministic evaluation, and explicit motion handoffs. `TASK-073` completed player fog of war without a general NPC knowledge model. `TASK-107` delivered player deployment and pickup controls. | `TASK-068` defined installed-equipment capability contributions; `TASK-099` implements them; `TASK-046` retains frozen combat design and `TASK-103` tracks combat activation and active-domain continuation. `TASK-072` owns geometry, collision, and avoidance, `TASK-094` owns player order-failure notifications, and `TASK-088` retains late-term spatial authoring guidance. |
+| Spatial interaction, sensors, and deployables | `TASK-019` completed moving-ship interaction design. `TASK-020` completed fog-of-war design. `TASK-074` completed the deployable, inventory, lifecycle, and sensor-handoff contract; `TASK-075` completed deployment and pickup range and action-order design. `TASK-095` completed deployable runtime, range orders, committed observation inputs and checkpoint continuity; `TASK-106` completed independent ship-definition retention. `TASK-087` completed the shared system-local coordinate-scale and motion-resolution design, while `TASK-089` and `TASK-090` completed ship thrust and maneuver-kinematics design and implementation. `TASK-071` completed shared interaction discovery, timing, deterministic evaluation, and explicit motion handoffs. `TASK-073` completed player fog of war without a general NPC knowledge model. `TASK-107` delivered player deployment and pickup controls. `TASK-094` delivered player order-failure notifications. | `TASK-068` defined installed-equipment capability contributions; `TASK-099` implements them; `TASK-046` retains frozen combat design and `TASK-103` tracks combat activation and active-domain continuation. `TASK-072` owns geometry, collision, and avoidance, and `TASK-088` retains late-term spatial authoring guidance. |
 | Stations | `TASK-057` completed the [station design](systems/stations.md), including composition, construction, expansion, loss accounting, lifecycle, observation, and persistence. `TASK-105` completed station runtime, `TASK-108` cargo recovery and collection, and `TASK-073` full observation delivery. | `TASK-109` retains future ownership changes. |
 | Application pacing | `TASK-064` completed event-responsive pacing design. | `TASK-038` implements application pause, speed, input timing, and the accepted event-responsive integration. |
 | Source-code organization | `TASK-091` reorganized source and tests around the documented simulation authority, client presentation, deterministic execution, and test-harness boundaries without changing simulation behavior or public type identity. | Further namespace or assembly changes require measured need and separately approved work. |
@@ -318,6 +318,8 @@ The parking-lot horizons organize deferred work by likely sequencing. A task
 in the **Near term** parking-lot section remains deferred; it is not promoted to
 the project-level **Near-term work** section above.
 
+<a id="task-099"></a>
+
 - [ ] **TASK-099: Implement equipment loadouts and refit integration**
   - Implement the accepted `TASK-068` definitions, stable instance/slot custody,
     compatibility, fixed removal, condition curves, enhancement profiles,
@@ -327,13 +329,16 @@ the project-level **Near-term work** section above.
     execution-time validation, one final loadout publication, causal outcomes,
     event-driven invalidation, and the accepted control-override boundary.
   - Coordinate station service/settlement contracts with `TASK-097` and
-    `TASK-055`, observation integration with `TASK-073`, and notifications with
-    `TASK-094`. Do not invent missing station, combat, repair, or UI policy;
-    fitting-screen UI design remains `TASK-098` and ship-loss disposition `TASK-096`.
+    `TASK-055` and observation integration with `TASK-073`. For accepted
+    player-issued refit orders that fail or are cancelled after loss of
+    eligibility, publish disclosed order transitions with typed reasons and
+    show localized reasons in Activity using its existing unread indicator.
+    Fitting-screen UI design remains `TASK-098` and ship-loss disposition
+    `TASK-096`. Do not invent missing station, combat, repair, or UI policy.
   - Retain single-thread execution and prove identical state, IDs, resources,
     order outcomes, motion, facts, and save continuation across supported worker,
     partition, and batch layouts; enable concurrency only with benchmark evidence.
-  - Context: [Equipment and ship slots](systems/equipment-and-ship-slots.md)
+  - Context: [Equipment and ship slots](systems/equipment-and-ship-slots.md) · [Player order failures](application/application-shell-and-map-experience.md#player-order-failures)
 
 - [ ] **TASK-098: Design the fitting-screen UI**
   - Design the selected-ship/station refit screen, which opens immediately when
@@ -352,7 +357,7 @@ the project-level **Near-term work** section above.
     and Credit settlement, and typed rejection/cancellation explanations;
     cover queued or invalidated intent without giving the UI simulation authority.
   - Coordinate availability and settlement disclosures with `TASK-097`, outcomes
-    with `TASK-094`, observer-safe fields with `TASK-073`, and localization and
+    with `TASK-099`, observer-safe fields with `TASK-073`, and localization and
     accessibility with their accepted contracts. Keep UI design separate from
     equipment implementation; detailed interactions require owner review.
   - Context: [Equipment and ship slots](systems/equipment-and-ship-slots.md) · [Time and pacing](application/time-and-pacing.md) · [Accessibility](application/accessibility.md)
@@ -393,15 +398,6 @@ the project-level **Near-term work** section above.
     Equipment destroyed while its ship remains live stays installed and
     nonfunctional under `TASK-068`; this follow-up owns ship-loss disposition.
   - Context: [Equipment and ship slots](systems/equipment-and-ship-slots.md) · [Entity lifecycle](architecture/entity-lifecycle.md)
-
-- [ ] **TASK-094: Define and implement player order-failure notifications**
-  - Provide a player-facing notification when an accepted order fails,
-    including deploy and pickup orders from `TASK-075` and fitting cancellation
-    or failure from `TASK-068`, using authoritative
-    order outcomes and typed failure reasons.
-  - Defer notification policy and presentation until owner review; preserve
-    semantic failure facts and terminal order state independently of this UI.
-  - Context: [Sensor deployables](systems/sensor-deployables.md#execution-and-failure) · [Actor control and order lifecycle](systems/actor-control-and-orders.md) · [Semantic game facts](architecture/semantic-game-facts.md)
 
 - [ ] **TASK-032: Define semantic economy facts**
   - Define gameplay-facing production, construction, and logistics lifecycle
@@ -772,6 +768,16 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-094"></a>
+
+- [x] **TASK-094: Define and implement player order-failure notifications**
+  - Activity shows localized reasons for failed player-issued ship orders,
+    including deploy and pickup, with the existing unread indicator. The
+    client reads disclosed terminal outcomes without mutating order state.
+  - [TASK-099](#task-099) owns refit failure and cancellation notifications as
+    part of refit delivery.
+  - Context: [Player order failures](application/application-shell-and-map-experience.md#player-order-failures) · [Sensor deployables](systems/sensor-deployables.md#execution-and-failure)
+
 <a id="task-130"></a>
 
 - [x] **TASK-130: Define controller pointing for system-map positions**
@@ -790,9 +796,9 @@ the project-level **Near-term work** section above.
   - Delivered exact focused-ship cargo selection, map and coordinate placement
     with confirmation and cancellation, and pickup from live inspection.
     Both actions use the existing order queue and authoritative admission.
-  - [TASK-130](#task-130) delivered controller map pointing. Follow-ups remain
-    TASK-094 for order-failure notifications and [TASK-131](#task-131) for
-    cross-platform accessibility qualification.
+  - [TASK-130](#task-130) delivered controller map pointing and
+    [TASK-094](#task-094) delivered order-failure notifications.
+    [TASK-131](#task-131) owns cross-platform accessibility qualification.
   - Context: [Player deployable interactions](systems/sensor-deployables.md#task-107-player-interaction-review)
 
 <a id="task-077"></a>
@@ -1084,8 +1090,8 @@ the project-level **Near-term work** section above.
     definition retention shared by starting and constructed ships.
   - TASK-104 reconciled the historical navigation digest expectation.
   - TASK-073 completed observation integration, TASK-107 delivered player
-    controls, and TASK-037 supplied general encoded save admission. TASK-094
-    owns player order-failure notifications.
+    controls, and TASK-037 supplied general encoded save admission.
+    [TASK-094](#task-094) added player order-failure notifications.
   - Context: [Runtime delivery and verification](systems/sensor-deployables.md#runtime-delivery-and-verification) · [Shared range measurements](validation/interaction-session-measurements.md#task-095-fixed-position-extension)
 
 - [x] **TASK-106: Retain setup-only ship definitions at the checkpoint boundary**
@@ -1138,8 +1144,8 @@ the project-level **Near-term work** section above.
   - Defined moving execution, revalidation without reservations, terminal
     failure on lost eligibility, immediate queue progression on success,
     deterministic contention, and facts, snapshot, checkpoint/save, and
-    verification requirements. Implementation remains `TASK-095`; player
-    failure notification remains deferred to `TASK-094`.
+    verification requirements. `TASK-095` delivered the runtime and
+    [TASK-094](#task-094) delivered player failure notifications.
   - Context: [Sensor deployables](systems/sensor-deployables.md#deployment-and-pickup-range-design-task-075)
 
 - [x] **TASK-093: Apply a provisional course-turn threshold**

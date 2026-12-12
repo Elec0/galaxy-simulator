@@ -191,10 +191,9 @@ fact. Failure uses the existing semantic order-transition fact and terminal
 order reason; the accepted command receipt remains distinct from its later
 order outcome.
 
-The player must eventually be notified when an order fails. The notification
-system and its presentation are explicitly deferred to `TASK-094`. Recording
-the authoritative failure and its reason is required even before that surface
-exists. This design does not add a temporary notification mechanism.
+[TASK-094](../task-list.md#task-094) displays the localized reason in Activity
+when a player-issued deploy or pickup order fails. The order owner records
+the authoritative failure and its reason independently of the UI.
 
 ```mermaid
 flowchart TD
@@ -377,8 +376,8 @@ a question. Those remaining inputs are explicit in the final column.
 No default sensor radius, cargo cost, item count, unanswered admission rule, or
 new UI interaction should be inferred from the ship sensor implementation. These
 decisions do not reopen equipment, station services, combat, docking, collision,
-or notification design. TASK-094 still owns player order-failure notifications;
-TASK-095 must retain typed failures and semantic order outcomes independently.
+or notification design. TASK-095 retains typed failures and semantic order
+outcomes for presentation through TASK-094.
 
 ### Initial content adaptation and delivery
 
@@ -572,9 +571,8 @@ draft if focus changes, the player leaves that system view, the ship enters
 transit, or the ship or item becomes unavailable. Recheck eligibility at
 confirmation so a refresh cannot silently substitute a different ship or item.
 Localized native controls expose the item, order placement, coordinates, and
-actions. Controls report input capture, while the activity feed reports
-deployment and pickup from the committed action facts. TASK-094 owns player
-order-failure notifications.
+actions. Controls report input capture, while Activity shows committed
+deployment and pickup successes and the failure notices delivered by TASK-094.
 
 The [Godot smoke check](../../tests/GalaxyCommand.Godot.Smoke/DeployableControls.gd)
 covers pointer and keyboard deployment, controller focus and activation,
@@ -586,10 +584,8 @@ preview and checks the resulting cargo and observed deployables.
 
 ## Deferred work
 
-`TASK-095` completes the accepted runtime lifecycle and range-order contracts.
-`TASK-094` owns deferred player notification of order failure. `TASK-046`
-owns combat targeting, shooting range, damage, destruction, and its resulting
-disposition.
+`TASK-046` owns combat targeting, shooting range, damage, destruction, and its
+resulting disposition.
 
 The approved interactions do not imply capture, transfer between principals,
 repair, resupply, refuelling, hacking, deactivation, recovery after damage, or

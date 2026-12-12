@@ -473,7 +473,7 @@ public partial class Main : Node
 		return UiLocalization.Text("ui.map.inspect_ship", ("id", ship.Id.Value), ("spatial", spatial), ("order", order));
 	}
 
-	/// <summary>Labels only already-disclosed facts and uses their stable sequence for unknown presentation types.</summary>
+	/// <summary>Formats disclosed activity and reserves failure notices for orders the player issued.</summary>
 	private string DescribeActivityFact(GamePresentationFactEnvelope envelope) => envelope.Fact switch
 	{
 		PlayerCargoCollectedFact collected => UiLocalization.Text("ui.cargo.collected", ("ship", Id(collected.ShipId.Value)),
@@ -486,6 +486,10 @@ public partial class Main : Node
 		SensorPickedUpFact pickedUp => UiLocalization.Text("ui.deployable.picked_up", ("ship", Id(pickedUp.ActingShipId.Value)),
 			("name", CargoName(pickedUp.Sensor.DefinitionKey))),
 		PlayerCommandOutcomeFact command => DescribeCommandOutcome(command),
+		ShipOrderTransitionFact { NextStatus: ShipOrderStatus.Failed } order when order.Source == _player =>
+			UiLocalization.Text("ui.activity.order_failed", ("ship", Id(order.ShipId.Value)),
+				("kind", UiLocalization.Text("ui.order.kind." + order.Kind.ToString().ToLowerInvariant())),
+				("reason", OrderReason(order.Reason))),
 		_ => UiLocalization.Text(ActivityKindKey(envelope.Fact), ("sequence", Id(envelope.Sequence.Value))),
 	};
 
@@ -522,10 +526,12 @@ public partial class Main : Node
 			: ("ui.session.command_rejected", [("code", rejection?.Value ?? string.Empty)]);
 
 	private static string DescribeOrder(ShipOrderSnapshot order) => UiLocalization.Text("ui.session.order",
-		("status", OrderStatus(order.Status)), ("reason", UiLocalization.Text("ui.order.reason." + order.Reason.ToString().ToLowerInvariant())),
+		("status", OrderStatus(order.Status)), ("reason", OrderReason(order.Reason)),
 		("destination", DescribeDestination(order.Destination)));
 
 	private static string OrderStatus(ShipOrderStatus status) => UiLocalization.Text("ui.order.status." + status.ToString().ToLowerInvariant());
+
+	private static string OrderReason(ShipOrderReason reason) => UiLocalization.Text("ui.order.reason." + reason.ToString().ToLowerInvariant());
 
 	/// <summary>Formats the disclosed destination without looking up an entity outside the observation snapshot.</summary>
 	private static string DescribeDestination(NavigationDestination destination) => destination switch

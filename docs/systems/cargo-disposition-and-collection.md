@@ -840,9 +840,9 @@ ship's attempt, plus partial success or terminal reason in order/result
 presentation. Hide cargo details when coverage ends, while retaining the owned
 ship's captured order intent. Live progress comes from saved simulation times,
 not a UI timer. New controls must follow the accepted
-localization/accessibility contract. TASK-094 retains broader order-failure
-notifications; TASK-108 supplies usable collection results in its included
-controls.
+localization/accessibility contract. TASK-108 supplies collection results in
+its included controls. TASK-094 supplies player order-failure notices in
+Activity.
 
 ### R08. Policy, content, and checkpoint contract
 

@@ -451,6 +451,23 @@ The initial map does not define fact grouping, severity, combat alerts, or
 cross-save notification history. A later owner may add those only with a stable
 semantic fact contract and an explicit presentation rule.
 
+### Player order failures
+
+When an accepted order issued by the player fails, Activity shows the acting
+ship, order type, and localized failure reason from the disclosed terminal
+outcome. The existing unread indicator marks new activity. The row remains
+reviewable within the feed's normal retention, and restored rows follow its
+existing history rules. A failure does not open a popup, move focus, or change
+simulation speed.
+
+Command rejections still use the submission feedback. Waiting, routine player
+cancellation, and scripted orders do not get failure notices. Fitting orders
+also need a notice when the refit runtime reports cancellation due to lost
+eligibility. [TASK-099](../task-list.md#task-099) owns the disclosed outcomes
+and Activity notices for fitting failures and those cancellations. The
+committed order and its failure reason remain authoritative
+independently of whether the player sees the notice.
+
 ## Localization and accessibility boundary
 
 All shell labels, map legends, stale and missing labels, controls, failure

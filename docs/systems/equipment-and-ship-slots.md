@@ -461,9 +461,10 @@ control authority, unavailable refit service, incompatible equipment, missing
 mandatory equipment, exclusion conflict, invalid capability, unavailable
 components, insufficient Credits, and stale loadout. Exact codes depend on
 accepted eligibility and settlement rules. Draft validation errors stay local;
-stale internal work stays diagnostic. Send disclosed cancellation/failure
-outcomes to `TASK-094` for the requested notification, without exposing hidden
-station or equipment state.
+stale internal work stays diagnostic. [TASK-099](../task-list.md#task-099)
+uses the disclosed outcomes to show player-issued refit failures and
+eligibility-loss cancellations in Activity. Notices omit hidden station and
+equipment state.
 
 ## Authoritative state, checkpoint, and restore
 
@@ -623,7 +624,7 @@ implementation, using the documented domain boundaries and acceptance criteria.
   prior-state pause/speed restoration integrated with `TASK-038`.
 - `TASK-046` owns damage causes and subsystem targeting; `TASK-058` owns repair
   execution and its input policy.
-- `TASK-038` owns application pause integration; `TASK-094` owns player-facing
+- `TASK-038` owns application pause integration. `TASK-099` owns player-facing
   fitting cancellation/failure notifications.
 - `TASK-073` owns observer-safe disclosure; `TASK-037` owns saved-reference
   compatibility and migration.
@@ -990,15 +991,15 @@ TASK-097.
 **Question:** Which changes need semantic facts: installation requested,
 started, completed, cancelled, failed, equipment removed, replaced, activated,
 disabled, or destroyed? Which outcomes need typed explanations, and which are
-internal diagnostics? Player notification policy must coordinate with `TASK-094`
-rather than be inferred from facts.
+internal diagnostics? Which disclosed outcomes should notify the player?
 
 **Answer:** Use existing command/order facts and one typed loadout-change fact
 per atomic refit. Breakpoint definitions emit functionality facts when their
 selected row changes. Continuous definitions emit one fact for changed 5% bands
 or nonfunctional/full-restoration transitions, irrespective of how many bands
 were crossed. Facts use typed causes and disclosure-safe payloads; local drafts
-and stale internal work are not gameplay facts. Notifications remain TASK-094.
+and stale internal work are not gameplay facts. `TASK-099` delivers refit
+notifications under the [Activity policy](../application/application-shell-and-map-experience.md#player-order-failures).
 
 #### Q27. Player review surface
 
