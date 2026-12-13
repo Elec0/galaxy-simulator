@@ -167,6 +167,10 @@ public sealed class ProductionIdSequences
 
     internal ProductionJobId AllocateJob() => _jobs.Allocate();
 
+    internal bool CanAllocatePlanningJobs(ulong count) => _jobs.CanAllocate(count);
+
+    internal bool TryPeekPlanningJob(out ProductionJobId id) => _jobs.TryPeek(out id);
+
     internal IdSequenceCheckpoint CaptureCheckpoint() => _jobs.CaptureCheckpoint();
 
     internal static CheckpointResult<ProductionIdSequences> RestoreCheckpoint(

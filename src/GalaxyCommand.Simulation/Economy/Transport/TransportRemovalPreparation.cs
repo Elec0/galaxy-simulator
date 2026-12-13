@@ -16,7 +16,7 @@ public sealed partial class TransportBoard
     /// capacity belongs only to an unloading job.
     /// </summary>
     internal bool TryPrepareCancellationForEntityRemoval(TransportJob job, Freighter? freighter,
-        InventoryRegistry inventories, out PreparedTransportRemovalCancellation? prepared)
+        InventoryRegistry inventories, out PreparedTransportRemovalCancellation? prepared, bool loadingCommitted = false)
     {
         prepared = null;
         if (!ReferenceEquals(GetJob(job.Id), job) || freighter is null
@@ -27,13 +27,13 @@ public sealed partial class TransportBoard
             || inventories.Get(job.DestinationInventoryId) is not { } destination
             || !_demands.TryGetValue(job.DemandRequestId, out DemandRequest? demand)) return false;
 
-        bool loaded = job.Status is TransportJobStatus.WaitingForRouteToDestination
+        bool loaded = loadingCommitted || job.Status is TransportJobStatus.WaitingForRouteToDestination
             or TransportJobStatus.TravelingToDestination or TransportJobStatus.WaitingForDestinationCapacity
             or TransportJobStatus.Unloading;
         SupplyOffer? supply = null;
         if (!loaded && !_supplies.TryGetValue(job.SupplyOfferId, out supply)) return false;
         if (job.Generation.Value == ulong.MaxValue
-            || ulong.MaxValue - demand.Remaining.Units < job.Quantity.Units
+            || !demand.FactionControlled && ulong.MaxValue - demand.Remaining.Units < job.Quantity.Units
             || supply is not null && ulong.MaxValue - supply.Remaining.Units < job.Quantity.Units) return false;
 
         var releases = new List<InventoryCommitmentRelease>();

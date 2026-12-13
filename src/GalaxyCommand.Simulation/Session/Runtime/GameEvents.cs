@@ -11,6 +11,7 @@ public abstract record GameEventKind
     public sealed record Economic(EconomicEvent Event) : GameEventKind;
     public sealed record StationTargetContinuation : GameEventKind;
     public sealed record EconomicReevaluation : GameEventKind;
+    public sealed record FactionPlanningReevaluation : GameEventKind;
 
     public sealed record SpatialInteraction(InteractionCandidate Candidate) : GameEventKind;
     public sealed record SensorActionReevaluation(int ActorCount) : GameEventKind;
@@ -40,6 +41,7 @@ internal abstract record GameEvent
     internal sealed record Economic(EconomicEvent Event) : GameEvent;
     internal sealed record StationTargetContinuation : GameEvent;
     internal sealed record EconomicReevaluation : GameEvent;
+    internal sealed record FactionPlanningReevaluation : GameEvent;
 
     internal sealed record SpatialInteraction(InteractionForecast Forecast) : GameEvent;
     internal sealed record SensorActionReevaluation(IReadOnlyList<SensorActionWake> Work) : GameEvent;

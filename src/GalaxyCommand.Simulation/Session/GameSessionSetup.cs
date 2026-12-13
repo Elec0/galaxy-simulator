@@ -460,6 +460,13 @@ public sealed class GameSessionSetup
             }
         }
 
+        if (economy.InitialPlanningRequests.Any(request => !principalIds.Contains(request.Faction))
+            || economy.PlanningGoals.Any(goal => !principalIds.Contains(goal.Key.Faction))
+            || economy.FactionGovernments.Any(government => !principalIds.Contains(government.Faction))
+            || economy.PlanningDelegations.Any(delegation => !principalIds.Contains(delegation.Faction)
+                || !shipIds.Contains(delegation.Ship)))
+            throw new ArgumentException("Planning setup refers to an unknown faction or delegated ship.", nameof(economy));
+
         foreach (InitialConstructionOrderSetup order in economy.ConstructionOrders)
         {
             if (!policiesByFacility.TryGetValue(order.FacilityId, out ShipMaterializationPolicy? policy)

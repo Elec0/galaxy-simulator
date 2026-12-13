@@ -1,3 +1,5 @@
+using GalaxyCommand.Simulation.Factions.Planning;
+
 namespace GalaxyCommand.Simulation;
 
 public sealed class EconomicReconciliationResult
@@ -7,13 +9,15 @@ public sealed class EconomicReconciliationResult
         ConstructionReconciliationResult construction,
         LogisticsPublicationReconciliationResult publication,
         LogisticsAssignmentReconciliationResult assignment,
-        TransportAdvanceReconciliationResult transportAdvance)
+        TransportAdvanceReconciliationResult transportAdvance,
+        IReadOnlyList<ProductionCompletionProposal> factionProduction)
     {
         Production = production;
         Construction = construction;
         Publication = publication;
         Assignment = assignment;
         TransportAdvance = transportAdvance;
+        FactionProduction = factionProduction;
         Measurements = Array.AsReadOnly(
             production.Measurements
                 .Concat(construction.Measurements)
@@ -33,6 +37,8 @@ public sealed class EconomicReconciliationResult
 
     public TransportAdvanceReconciliationResult TransportAdvance { get; }
 
+    internal IReadOnlyList<ProductionCompletionProposal> FactionProduction { get; }
+
     public IReadOnlyList<RuntimeMeasurement> Measurements { get; }
 }
 
@@ -41,7 +47,7 @@ public sealed class EconomicReconciliationResult
 /// construction, publication, assignment, and transport-advance waves with
 /// commit between waves.
 /// </summary>
-public sealed class EconomicRuntimeCoordinator
+public sealed partial class EconomicRuntimeCoordinator
 {
     private readonly ConstructionSystem _construction = new();
     private readonly IdSequence<CapacityReservationId> _capacityReservationIds;
@@ -151,6 +157,7 @@ public sealed class EconomicRuntimeCoordinator
                 _transportBoard,
                 _transportIds,
                 now);
+        IReadOnlyList<ProductionCompletionProposal> factionProduction = ReconcileFactionPlanning(now, transportTiming);
         LogisticsAssignmentReconciliationResult assignment =
             _logistics.ReconcileAssignments(
                 _transportBoard,
@@ -159,7 +166,8 @@ public sealed class EconomicRuntimeCoordinator
                 _ships,
                 _inventories,
                 _navigation,
-                now);
+                now,
+                (ship, destination) => CanMatchOrdinaryFreight(ship, destination, now));
         TransportAdvanceReconciliationResult transportAdvance =
             _transport.Reconcile(
                 _transportBoard,
@@ -174,7 +182,8 @@ public sealed class EconomicRuntimeCoordinator
             construction,
             publication,
             assignment,
-            transportAdvance);
+            transportAdvance,
+            factionProduction);
     }
 
     public ConstructionCompletionCommitResult CommitConstructionCompletion(
@@ -221,6 +230,13 @@ public sealed class EconomicRuntimeCoordinator
             _inventories,
             _navigation,
             now);
+        if (core.Disposition == ScheduledEventDisposition.Applied && job is { Status: TransportJobStatus.Completed }
+            && Planning is { } planning)
+        {
+            PlanningTransportAdmission? admission = planning.FindTransportAdmission(job.Id);
+            if (admission is not null)
+                planning.RecordFreightDelivery(admission.Version, job, now);
+        }
         if (core.Disposition != ScheduledEventDisposition.Applied
             || core.ContinuationTarget is not { } target
             || freighter is null)
@@ -229,6 +245,9 @@ public sealed class EconomicRuntimeCoordinator
                 core.Disposition,
                 new TransportAdvanceCommitResult([], 0));
         }
+
+        if (job is not null && TryApplyPlanningRelease(job, now, core))
+            return new TransportEventReconciliationResult(core.Disposition, new TransportAdvanceCommitResult([], 0));
 
         TransportAdvanceEvaluation evaluation =
             TransportSystem.EvaluateContinuation(

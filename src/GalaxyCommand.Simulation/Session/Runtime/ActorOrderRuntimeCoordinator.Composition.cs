@@ -72,6 +72,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
         _economy = setup.Economy is null
             ? null
             : new SessionEconomyOwner(setup.Economy, _lifecycle);
+        _economy?.BindPlanningController(CanUseFactionFreighter);
+        _economy?.BindPlanningDirectionAuthority(CaptureFactionDirectionAuthority);
+        PublishInitialFactionDirections(setup.Economy?.InitialPlanningDirections ?? []);
         _inventoryCommit = new InventoryCommitOwner(_lifecycle.Inventories);
         _stations = setup.Stations is null ? null : new StationRuntimeOwner(setup.Stations, _lifecycle, _agenda, CaptureStationBuilder, _inventoryCommit);
 
@@ -96,7 +99,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
         IReadOnlyList<SensorDeployableDefinition> sensorDeployableDefinitions,
         CargoDispositionPolicy? cargoPolicy,
         PhysicalDefinitionCatalog? cargoDefinitions,
-        StationRuntimeCheckpoint? stations, EventKey? economicWake, StationTargetContinuationCheckpoint? stationTargetContinuation)
+        StationRuntimeCheckpoint? stations, EventKey? economicWake, StationTargetContinuationCheckpoint? stationTargetContinuation,
+        EventKey? planningWake)
     {
         _facts = facts;
         _worldTopology = worldTopology;
@@ -114,7 +118,10 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
         _cargoDefinitions = cargoDefinitions ?? new PhysicalDefinitionCatalog(sensorDeployableDefinitions.Select(definition => definition.Physical));
         _sensorRadii = BuildSensorRadii(_shipDefinitions);
         _economy = economy;
+        _economy?.BindPlanningController(CanUseFactionFreighter);
+        _economy?.BindPlanningDirectionAuthority(CaptureFactionDirectionAuthority);
         _economicWake = economicWake;
+        _factionPlanningWake = planningWake;
         RestoreStationTargetContinuation(stationTargetContinuation);
         _maneuverCapabilities = BuildManeuverCapabilities(_shipDefinitions);
         CheckpointResult<SimulationEngine<GameEvent>> engine =
@@ -263,7 +270,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
                     economy.Failure!);
             }
 
-            economyCheckpoint = economy.Value! with { PendingWake = _economicWake };
+            economyCheckpoint = economy.Value! with { PendingWake = _economicWake, PendingPlanningWake = _factionPlanningWake };
         }
 
         CheckpointResult<CargoDispositionOwnerCheckpoint>? cargo = _cargo?.CaptureCheckpoint();
@@ -494,7 +501,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
                 checkpoint.Engine,
                 policies.Value.ShipDefinitions,
                 policies.Value.SensorDeployableDefinitions,
-                policies.Value.CargoPolicy, definitions, checkpoint.Stations, checkpoint.Economy?.PendingWake, checkpoint.StationTargetContinuation);
+                policies.Value.CargoPolicy, definitions, checkpoint.Stations, checkpoint.Economy?.PendingWake,
+                checkpoint.StationTargetContinuation, checkpoint.Economy?.PendingPlanningWake);
         }
         catch (InvalidOperationException error)
         {
@@ -588,6 +596,13 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
             ? economicWakes.Length != 1 || economicWakes[0].Key != wake
             : economicWakes.Length != 0)
             return new("$.checkpoint.economy.pendingWake", "The economic wake identity and its exact agenda envelope must agree.");
+        ScheduledEvent<GameEvent>[] planningWakes = checkpoint.Engine.Agenda.PendingEvents
+            .Where(item => item.Payload is GameEvent.FactionPlanningReevaluation).ToArray();
+        if (checkpoint.Economy?.PendingPlanningWake is { } planningWake
+            ? planningWakes.Length != 1 || planningWakes[0].Key != planningWake
+                || checkpoint.Economy.Planning is null
+            : planningWakes.Length != 0)
+            return new("$.checkpoint.economy.pendingPlanningWake", "The planning wake identity and its agenda envelope must agree.");
         CheckpointValidationFailure? targetFailure = ValidateStationTargetContinuation(checkpoint);
         if (targetFailure is not null) return targetFailure;
         CheckpointValidationFailure? movementFailure =
@@ -644,6 +659,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
                 GameEvent.EconomicReevaluation => economy is not null && checkpoint.Economy?.PendingWake == scheduled.Key
                     && scheduled.Key.Phase == EventPhase.Decision
                     && scheduled.Key.Timestamp == checkpoint.Engine.Agenda.CurrentTime && scheduled.Generation == new EventGeneration(0),
+                GameEvent.FactionPlanningReevaluation => checkpoint.Economy?.PendingPlanningWake == scheduled.Key
+                    && scheduled.Key.Phase == EventPhase.Decision
+                    && scheduled.Key.Timestamp > checkpoint.Engine.Agenda.CurrentTime && scheduled.Generation.Value == 0,
                 GameEvent.StationTargetContinuation => checkpoint.StationTargetContinuation?.Key == scheduled.Key,
                 GameEvent.StationWork work => scheduled.Key.Phase == EventPhase.PhysicalCompletion
                     && checkpoint.Stations is { } stations && stations.Stations.Any(station => station.Id == work.Station

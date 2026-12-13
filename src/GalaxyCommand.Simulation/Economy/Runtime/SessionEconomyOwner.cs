@@ -1,3 +1,5 @@
+using GalaxyCommand.Simulation.Factions.Planning;
+
 namespace GalaxyCommand.Simulation;
 
 /// <summary>
@@ -6,6 +8,7 @@ namespace GalaxyCommand.Simulation;
 /// </summary>
 internal sealed partial class SessionEconomyOwner
 {
+    private readonly Dictionary<FacilityId, Recipe> _planningRecipes = new();
     private readonly SortedDictionary<FacilityId, ConstructionProcess> _constructionProcesses;
     private readonly SortedDictionary<FacilityId, LocationId> _constructionLocations;
     private readonly SortedDictionary<FacilityId, EconomyFacilityCheckpoint> _facilities;
@@ -50,6 +53,11 @@ internal sealed partial class SessionEconomyOwner
         _lifecycle = lifecycle;
         _lifecycleInventories = lifecycle.Inventories;
         _navigation = setup.Navigation;
+        Planning = new FactionPlanningDomain(setup.PlanningDelegations, setup.FactionGovernments);
+        Planning.Goals.SetPolicies(setup.PlanningGoals);
+        foreach (InitialPlanningRequest request in setup.InitialPlanningRequests)
+            Planning.Submit(request.Faction, request.Role, request.Objective, request.Terms,
+                request.ReviewBy, request.Outcomes, request.Alternatives, request.Consequence);
 
         Dictionary<InventoryId, EconomyFacilitySetup>? facilitiesByInventory =
             setup.MaterialCompatibility is null
@@ -91,9 +99,9 @@ internal sealed partial class SessionEconomyOwner
         var facilities = setup.Facilities.ToDictionary(facility => facility.FacilityId);
         foreach (EconomyFacilitySetup facility in setup.Facilities)
         {
-            MaterialId? output = setup.ProductionFacilities
-                .FirstOrDefault(production => production.FacilityId == facility.FacilityId)
-                ?.Recipe.OutputMaterial;
+            ProductionFacilitySetup? production = setup.ProductionFacilities
+                .FirstOrDefault(production => production.FacilityId == facility.FacilityId);
+            MaterialId? output = production?.Recipe.OutputMaterial;
             _facilities.Add(
                 facility.FacilityId,
                 new EconomyFacilityCheckpoint(
@@ -102,7 +110,10 @@ internal sealed partial class SessionEconomyOwner
                     facility.LogisticsLocationId,
                     facility.Position,
                     output,
-                    facility.StationBinding, facility.StationModuleDefinitionKey));
+                    facility.StationBinding, facility.StationModuleDefinitionKey)
+                {
+                    PlanningRecipe = production is { PlanningControlled: true } ? production.Recipe : null,
+                });
         }
         foreach (ProductionFacilitySetup productionSetup in setup.ProductionFacilities)
         {
@@ -111,7 +122,10 @@ internal sealed partial class SessionEconomyOwner
                 facility.FacilityId,
                 facility.InventoryId,
                 productionSetup.Throughput);
-            line.Enqueue(_productionIds, productionSetup.Recipe, productionSetup.Repeat);
+            if (productionSetup.PlanningControlled)
+                _planningRecipes.Add(facility.FacilityId, productionSetup.Recipe);
+            else
+                line.Enqueue(_productionIds, productionSetup.Recipe, productionSetup.Repeat);
             _productionLines.Add(facility.FacilityId, line);
             _productionOutputs.Add(facility.FacilityId, productionSetup.Recipe.OutputMaterial);
             _productionLocations.Add(facility.FacilityId, facility.LogisticsLocationId);
@@ -155,11 +169,13 @@ internal sealed partial class SessionEconomyOwner
         SortedDictionary<FacilityId, EconomyFacilityCheckpoint> facilities,
         RestoredProductionOwner production,
         RestoredConstructionOwner construction,
-        RestoredTransportOwner transport)
+        RestoredTransportOwner transport,
+        FactionPlanningDomain planning)
     {
         _lifecycle = lifecycle;
         _lifecycleInventories = lifecycle.Inventories;
         _navigation = navigation;
+        Planning = planning;
         _facilities = facilities;
         _productionLines = NewDictionary<ProductionLine>();
         foreach ((FacilityId id, ProductionLine line) in production.Lines)
@@ -190,6 +206,8 @@ internal sealed partial class SessionEconomyOwner
             {
                 _productionOutputs.Add(id, facility.ProductionOutput!.Value);
                 _productionLocations.Add(id, facility.LocationId);
+                if (facility.PlanningRecipe is { } recipe)
+                    _planningRecipes.Add(id, recipe);
             }
 
             if (_constructionProcesses.ContainsKey(id))
@@ -203,6 +221,8 @@ internal sealed partial class SessionEconomyOwner
     }
 
     internal EconomicRuntimeSystem Runtime { get; }
+
+    internal FactionPlanningDomain Planning { get; }
 
     internal TransportTiming TransportTiming => _transportTiming;
 
@@ -277,7 +297,7 @@ internal sealed partial class SessionEconomyOwner
                     _transportTiming),
                 Array.AsReadOnly(_retiredFacilities.Values.Select(FreezeArchive).ToArray()),
                 _facilityIds.CaptureCheckpoint(),
-                _locationIds.CaptureCheckpoint()));
+                _locationIds.CaptureCheckpoint()) { Planning = Planning.CaptureCheckpoint() });
     }
 
     /// <summary>
@@ -341,6 +361,10 @@ internal sealed partial class SessionEconomyOwner
         {
             return CheckpointResult<SessionEconomyOwner>.Rejected(transport.Failure!);
         }
+        CheckpointResult<FactionPlanningDomain> planning =
+            FactionPlanningDomain.RestoreCheckpoint(checkpoint.Planning, transport.Value!.Board, production.Value!.Lines);
+        if (!planning.IsSuccess)
+            return CheckpointResult<SessionEconomyOwner>.Rejected(planning.Failure!);
 
         CheckpointValidationFailure? bindingFailure = ValidateFacilityBindings(
             facilities.Value!,
@@ -359,7 +383,8 @@ internal sealed partial class SessionEconomyOwner
                 facilities.Value!,
                 production.Value!,
                 construction.Value!,
-                transport.Value!);
+                transport.Value!,
+                planning.Value!);
         owner._facilityIds = IdSequence<FacilityId>.RestoreCheckpoint(checkpoint.FacilityIds!).Value!;
         owner._locationIds = IdSequence<LocationId>.RestoreCheckpoint(checkpoint.LocationIds!).Value!;
         foreach (var archive in checkpoint.RetiredFacilities!)
@@ -571,7 +596,17 @@ internal sealed partial class SessionEconomyOwner
             _productionIds,
             _transportIds,
             _reservationIds,
-            _capacityReservationIds, _stationSupplies, _stationLogisticsInventories));
+            _capacityReservationIds, _stationSupplies, _stationLogisticsInventories)
+        {
+            Planning = Planning,
+            PlanningRecipes = _planningRecipes,
+        });
+
+    internal void BindPlanningController(Func<FactionPlanningDelegation, bool> canControl) =>
+        Runtime.BindPlanningController(canControl);
+
+    internal void BindPlanningDirectionAuthority(Func<ShipId, PlanningDirectionAuthority?> captureAuthority) =>
+        Runtime.BindPlanningDirectionAuthority(captureAuthority);
 
     private static SortedDictionary<FacilityId, TValue> NewDictionary<TValue>() =>
         new(EntityIdComparer<FacilityId>.Instance);

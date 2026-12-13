@@ -258,7 +258,8 @@ internal static class TransportCheckpointRestore
                         saved.MaterialId,
                         saved.Remaining,
                         saved.Priority,
-                        saved.CreatedAt)))
+                        saved.CreatedAt,
+                        factionControlled: saved.FactionControlled == true)))
             {
                 return Reject<SortedDictionary<DemandRequestId, DemandRequest>>(
                     path,

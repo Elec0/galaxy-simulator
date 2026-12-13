@@ -28,6 +28,9 @@ public sealed record LogisticsTravelEstimate
 /// </summary>
 public interface ILogisticsNavigation
 {
+    /// <summary>Identifies the committed topology or routing policy used by planning wake checks.</summary>
+    ulong PlanningRevision => 0;
+
     /// <summary>
     /// Estimates travel for an actor between two logistics locations at one
     /// authoritative planning time, or returns <see langword="null"/> when the
@@ -77,6 +80,8 @@ public sealed class HierarchicalLogisticsNavigation : ILogisticsNavigation
     internal IReadOnlyDictionary<LocationId, SystemPosition> Anchors => _anchors;
 
     internal ISpatialNavigationPlanner Planner => _planner;
+
+    public ulong PlanningRevision => (ulong)_mutableAnchors.Count;
 
     internal bool CanRegisterStationAnchor(LocationId location, SystemPosition position) =>
         location.Value != 0 && (!_anchors.TryGetValue(location, out var existing) || existing == position);

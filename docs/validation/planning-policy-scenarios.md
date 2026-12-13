@@ -1,6 +1,6 @@
 # Faction and ship planning scenarios
 
-[Planning contract](../systems/autonomous-ship-work-selection.md) · [Faction planning implementation](../task-list.md#task-026) · [Ship selection implementation](../task-list.md#task-136)
+[Planning contract](../systems/autonomous-ship-work-selection.md) · [Faction planning](../task-list.md#task-026) · [Ship selection implementation](../task-list.md#task-136)
 
 The [reference fixtures](../../benchmarks/experiments/planning-policy/test_reference.py)
 exercise the decision rules with controlled inputs. Resource feasibility
@@ -35,7 +35,28 @@ The [freight disruption experiment](simsharp-freight-disruption.md) runs
 the current transport and inventory owners through scheduled recovery,
 permanent blockage, and contention. Existing connector traversal and
 save continuation regressions exercise the underlying order lifecycle.
-The reference fixtures do not install a council or ship-work selector
-in the game. The runtime implementation tasks retain integration checks
-for owner commit, persistence, worker partitioning, and player-visible
-explanations on the production path.
+
+## Live simulation checks
+
+The [runtime freight tests](../../tests/GalaxyCommand.Simulation.Tests/Factions/Planning/FactionPlanningRuntimeTests.cs)
+run requests and goals through GameSession, the planning wave, and the
+existing transport board. They cover the default dispute, hard-bound
+expiry, wake suppression, in-flight request changes, and an exact
+handoff between two trips on the same freighter. A saved continuation
+produces the same encoded outcome under different host worker bindings.
+The planning read and commit path uses the serial reference order.
+
+The [stock cases](../../tests/GalaxyCommand.Simulation.Tests/Factions/Planning/FactionPlanningStockIntegrationTests.cs)
+and [admission cases](../../tests/GalaxyCommand.Simulation.Tests/Factions/Planning/FactionPlanningAdmissionIntegrationTests.cs)
+cover all government styles, coexisting partial schedules, cumulative
+stock and storage limits, independent factions using a shared inventory,
+and restore before a blocked facility receives new stock.
+
+The [emergency release case](../../tests/GalaxyCommand.Simulation.Tests/Factions/Planning/FactionPlanningEmergencyIntegrationTests.cs)
+checks that a moving freighter keeps its claims until the transport
+owner reaches a safe boundary. A late delivery can miss its request
+cutoff while Transport retains cargo and its unloading job. The
+[direction cases](../../tests/GalaxyCommand.Simulation.Tests/Factions/PlanningDirectionRuntimeTests.cs)
+check delegated visibility, effective windows, and rejection of stale
+controller proposals. General ship work selection still integrates with
+this direction under TASK-136.

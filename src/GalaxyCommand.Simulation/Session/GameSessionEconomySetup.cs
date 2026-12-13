@@ -1,4 +1,5 @@
 using GalaxyCommand.Content;
+using GalaxyCommand.Simulation.Factions.Planning;
 using System.Collections.ObjectModel;
 
 namespace GalaxyCommand.Simulation;
@@ -94,13 +95,14 @@ public sealed record StationFacilityBinding
 }
 
 /// <summary>
-/// Initial recurring production behavior for one facility.
+/// Authored recipe and startup behavior for one production facility.
 /// </summary>
 public sealed record ProductionFacilitySetup(
     FacilityId FacilityId,
     Recipe Recipe,
     Throughput Throughput,
-    bool Repeat);
+    bool Repeat,
+    bool PlanningControlled = false);
 
 /// <summary>
 /// Initial ship-construction capability for one facility.
@@ -152,7 +154,12 @@ public sealed class GameSessionEconomySetup
         IEnumerable<InitialFreighterSetup> freighters,
         ILogisticsNavigation navigation,
         TransportTiming transportTiming,
-        MaterialInventoryCompatibilityMap? materialCompatibility = null)
+        MaterialInventoryCompatibilityMap? materialCompatibility = null,
+        IEnumerable<InitialPlanningRequest>? initialPlanningRequests = null,
+        IEnumerable<FactionPlanningDelegation>? planningDelegations = null,
+        IEnumerable<FactionGovernmentSetup>? factionGovernments = null,
+        IEnumerable<PlanningGoalPolicy>? planningGoals = null,
+        IEnumerable<InitialPlanningDirection>? initialPlanningDirections = null)
     {
         ArgumentNullException.ThrowIfNull(inventories);
         ArgumentNullException.ThrowIfNull(facilities);
@@ -196,6 +203,11 @@ public sealed class GameSessionEconomySetup
         _constructionOrders = new ReadOnlyCollection<InitialConstructionOrderSetup>(constructionValues);
         _freighters = new ReadOnlyCollection<InitialFreighterSetup>(freighterValues);
         MaterialCompatibility = materialCompatibility;
+        InitialPlanningRequests = Array.AsReadOnly(initialPlanningRequests?.ToArray() ?? []);
+        PlanningDelegations = Array.AsReadOnly(planningDelegations?.ToArray() ?? []);
+        FactionGovernments = Array.AsReadOnly(factionGovernments?.ToArray() ?? []);
+        PlanningGoals = Array.AsReadOnly(planningGoals?.ToArray() ?? []);
+        InitialPlanningDirections = Array.AsReadOnly(initialPlanningDirections?.Select(FreezeDirectionSeed).ToArray() ?? []);
     }
 
     public IReadOnlyList<InitialInventorySetup> Inventories => _inventories;
@@ -216,7 +228,29 @@ public sealed class GameSessionEconomySetup
 
     public TransportTiming TransportTiming { get; }
 
+    public IReadOnlyList<InitialPlanningRequest> InitialPlanningRequests { get; }
+
+    public IReadOnlyList<FactionPlanningDelegation> PlanningDelegations { get; }
+
+    public IReadOnlyList<FactionGovernmentSetup> FactionGovernments { get; }
+
+    public IReadOnlyList<PlanningGoalPolicy> PlanningGoals { get; }
+
+    public IReadOnlyList<InitialPlanningDirection> InitialPlanningDirections { get; }
+
     public MaterialInventoryCompatibilityMap? MaterialCompatibility { get; }
+
+    /// <summary>Freezes authored groups and assignment alternatives before new-game admission.</summary>
+    private static InitialPlanningDirection FreezeDirectionSeed(InitialPlanningDirection seed)
+    {
+        ArgumentNullException.ThrowIfNull(seed);
+        ArgumentNullException.ThrowIfNull(seed.Terms);
+        ArgumentNullException.ThrowIfNull(seed.Recipients);
+        PlanningDirectionTerms terms = seed.Terms is PlanningAssignmentDirection { Alternatives: { } choices } assignment
+            ? assignment with { Alternatives = Array.AsReadOnly(choices.ToArray()) }
+            : seed.Terms;
+        return seed with { Terms = terms, Recipients = Array.AsReadOnly(seed.Recipients.ToArray()) };
+    }
 
     private static void ValidateInventories(IEnumerable<InitialInventorySetup> inventories)
     {
@@ -281,6 +315,8 @@ public sealed class GameSessionEconomySetup
         {
             ArgumentNullException.ThrowIfNull(production);
             ArgumentNullException.ThrowIfNull(production.Recipe);
+            if (production.PlanningControlled && production.Repeat)
+                throw new ArgumentException("Planning-controlled production starts finite jobs through admission.", nameof(productionFacilities));
             if (!facilityIds.Contains(production.FacilityId) || !configured.Add(production.FacilityId))
             {
                 throw new ArgumentException(

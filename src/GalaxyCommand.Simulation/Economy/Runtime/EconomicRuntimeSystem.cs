@@ -1,3 +1,5 @@
+using GalaxyCommand.Simulation.Factions.Planning;
+
 namespace GalaxyCommand.Simulation;
 
 /// <summary>
@@ -66,6 +68,12 @@ public sealed class EconomicRuntimeSystem
         SimulationTime now,
         TransportTiming transportTiming) =>
         _coordinator.Reconcile(now, transportTiming);
+
+    internal void BindPlanningController(Func<FactionPlanningDelegation, bool> canControl) =>
+        _coordinator.CanControlFactionFreighter = canControl;
+
+    internal void BindPlanningDirectionAuthority(Func<ShipId, PlanningDirectionAuthority?> captureAuthority) =>
+        _coordinator.CaptureFactionDirectionAuthority = captureAuthority;
 
     public EconomicEventCommitResult CommitEvent(
         EconomicEvent economicEvent,

@@ -16,7 +16,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             _economy.TransportTiming);
         var proposals = new List<AgendaEventProposal<GameEvent>>();
         foreach (ProductionCompletionProposal completion in
-                 reconciliation.Production.Commit.CompletionProposals)
+                 reconciliation.Production.Commit.CompletionProposals.Concat(reconciliation.FactionProduction))
         {
             proposals.Add(new AgendaEventProposal<GameEvent>(
                 new AgendaProposalOrder(
@@ -60,6 +60,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }
         InvalidateSensorEligibility(sensorEligibility);
         _stations?.Reconcile(now);
+        RefreshFactionPlanningWake(now);
     }
 
     public void AccrueTo(SimulationTime now)
@@ -74,6 +75,14 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         EventAgenda<GameEvent> agenda)
     {
         if (simulationEvent.Payload is GameEvent.StationTargetContinuation) return ContinueStationTargets(simulationEvent);
+        if (simulationEvent.Payload is GameEvent.FactionPlanningReevaluation)
+        {
+            if (_factionPlanningWake != simulationEvent.Key || simulationEvent.Generation != new EventGeneration(0))
+                return ScheduledEventDisposition.IgnoredMissingReference;
+            _factionPlanningWake = null;
+            RefreshFactionPlanningWake(now);
+            return ScheduledEventDisposition.Applied;
+        }
         if (simulationEvent.Payload is GameEvent.EconomicReevaluation)
         {
             if (_economicWake != simulationEvent.Key || simulationEvent.Generation != new EventGeneration(0))
@@ -363,6 +372,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             GameEvent.Economic economic => new GameEventKind.Economic(economic.Event),
             GameEvent.StationTargetContinuation => new GameEventKind.StationTargetContinuation(),
             GameEvent.EconomicReevaluation => new GameEventKind.EconomicReevaluation(),
+            GameEvent.FactionPlanningReevaluation => new GameEventKind.FactionPlanningReevaluation(),
             GameEvent.SpatialInteraction interaction => new GameEventKind.SpatialInteraction(interaction.Forecast.Candidate),
             GameEvent.SensorActionReevaluation reevaluation => new GameEventKind.SensorActionReevaluation(reevaluation.Work.Count),
             GameEvent.CargoExpiry expiry => new GameEventKind.CargoExpiry(expiry.ObjectId),

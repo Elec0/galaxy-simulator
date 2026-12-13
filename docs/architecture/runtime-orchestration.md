@@ -359,6 +359,7 @@ between waves when later work depends on earlier effects.
 | 3 | Production readiness | Post-update inventories and production jobs | Construction and logistics publication |
 | 4 | Construction readiness | Post-production reservations and construction orders | Logistics publication |
 | 5 | Demand and supply publication | Committed facility, construction, and inventory state | Logistics assignment |
+| 5a | Faction planning, when configured | Published freight and committed owner availability | Selected owner admissions and ship direction before ordinary logistics assignment |
 | 6 | Logistics assignment and retry | Committed market, inventories, navigation, and freighters | Later assignments in deterministic commit order |
 | 7 | Autonomous actor-order evaluation, when present | Committed control, order, spatial, and relevant world views | Order and movement commit |
 

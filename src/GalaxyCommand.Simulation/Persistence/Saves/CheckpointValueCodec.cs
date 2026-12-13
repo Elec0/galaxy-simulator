@@ -37,13 +37,13 @@ internal sealed class CheckpointValueCodec
     }
 
     private sealed record ObjectContract(PropertyInfo[] Properties, NullabilityInfo[] Nullability, string[] Names,
-        Func<object?[], object> Create);
+        Func<object?[], object> Create, int OptionalTail = 0);
 
     /// <summary>Freezes one constructor and its additional authoritative init properties.</summary>
     internal void Object<T>(string[] constructorMemberNames, string[]? extraMemberNames = null,
-        string[]? parameterNames = null)
+        string[]? parameterNames = null, string[]? omittableExtraMembers = null)
     {
-        string[] names = [.. constructorMemberNames, .. extraMemberNames ?? []];
+        string[] names = [.. constructorMemberNames, .. extraMemberNames ?? [], .. omittableExtraMembers ?? []];
         PropertyInfo[] properties = Properties(typeof(T), names);
         string[] parameters = parameterNames ?? constructorMemberNames.Select(name => name.Split(':')[0]).ToArray();
         ConstructorInfo constructor = typeof(T).GetConstructors(Members)
@@ -55,7 +55,7 @@ internal sealed class CheckpointValueCodec
             for (int index = constructorMemberNames.Length; index < values.Length; index++)
                 properties[index].SetValue(instance, values[index]);
             return instance;
-        }));
+        }, omittableExtraMembers?.Length ?? 0));
     }
 
     /// <summary>Registers a validated factory when the runtime constructor does not mirror stored fields.</summary>
@@ -173,9 +173,12 @@ internal sealed class CheckpointValueCodec
         if (token is not null) writer.WriteString("kind", token);
         for (int index = 0; index < contract.Properties.Length; index++)
         {
-            writer.WritePropertyName(contract.Names[index]);
             PropertyInfo property = contract.Properties[index];
-            Write(writer, property.GetValue(value), property.PropertyType,
+            object? member = property.GetValue(value);
+            // Absent opt-in extension fields retain the byte shape of earlier saves.
+            if (member is null && index >= contract.Properties.Length - contract.OptionalTail) continue;
+            writer.WritePropertyName(contract.Names[index]);
+            Write(writer, member, property.PropertyType,
                 path + "." + contract.Names[index], depth + 1, contract.Nullability[index]);
         }
         writer.WriteEndObject();
@@ -283,13 +286,13 @@ internal sealed class CheckpointValueCodec
             }
             if (!_objects.TryGetValue(type, out ObjectContract? contract))
                 throw Invalid(path, "Unregistered checkpoint value.");
-            RequireMembers(value, union ? ["kind", .. contract.Names] : contract.Names, path);
+            RequireMembers(value, union ? ["kind", .. contract.Names] : contract.Names, path, contract.OptionalTail);
             var values = new object?[contract.Properties.Length];
             for (int index = 0; index < values.Length; index++)
             {
                 PropertyInfo property = contract.Properties[index];
                 string memberPath = path + "." + contract.Names[index];
-                JsonElement member = value.GetProperty(contract.Names[index]);
+                if (!value.TryGetProperty(contract.Names[index], out JsonElement member)) continue;
                 if (member.ValueKind == JsonValueKind.Null && contract.Nullability[index].ReadState == NullabilityState.NotNull)
                     throw Invalid(memberPath, "A non-null member is required.");
                 values[index] = Read(member, property.PropertyType, memberPath, depth + 1, contract.Nullability[index]);
@@ -304,14 +307,14 @@ internal sealed class CheckpointValueCodec
     }
 
     /// <summary>Rejects duplicate, missing, and unknown members before defaults can be applied.</summary>
-    internal static void RequireMembers(JsonElement value, string[] names, string path)
+    internal static void RequireMembers(JsonElement value, string[] names, string path, int optionalTail = 0)
     {
         if (value.ValueKind != JsonValueKind.Object) throw Invalid(path, "An object is required.");
         var remaining = names.ToHashSet(StringComparer.Ordinal);
         foreach (JsonProperty member in value.EnumerateObject())
             if (!remaining.Remove(member.Name)) throw Invalid(member.Name.Length <= 64 && member.Name.All(character => char.IsAsciiLetterOrDigit(character) || character == '_')
                     ? path + "." + member.Name : path, "Unknown or duplicate member.");
-        foreach (string missing in names.Where(remaining.Contains))
+        foreach (string missing in names.Take(names.Length - optionalTail).Where(remaining.Contains))
             throw Invalid(path + "." + missing, "A required member is missing.");
     }
 

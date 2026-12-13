@@ -286,9 +286,9 @@ jurisdiction may not be the same gameplay object.
 
 The [faction planning domain](autonomous-ship-work-selection.md#domain-ownership)
 owns each principal's strategic goals. Player-facing descriptions may still
-call them a power's goals. `TASK-026` will define their identity, selection,
+call them a power's goals. `TASK-026` defines their identity, selection,
 evaluation cadence, and conversion into requirements and orders. The planning
-domain may read an immutable relationship view and submit ordinary work
+domain reads committed owner views and submits ordinary work
 proposals. Relationship, asset, and inventory changes go through their
 respective domain owners.
 

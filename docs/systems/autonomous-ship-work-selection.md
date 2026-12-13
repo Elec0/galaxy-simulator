@@ -11,10 +11,12 @@ and dispute identity and reopening are also agreed. The design below
 specifies the remaining council policies, strategic planning, and
 autonomous work selection.
 
-**Work status:** The design has executable [scenario coverage](../validation/planning-policy-scenarios.md).
-[TASK-026](../task-list.md#task-026) owns faction planning implementation.
-[TASK-136](../task-list.md#task-136) owns implementation of the ship selection
-design from TASK-053.
+**Work status:** [TASK-026](../task-list.md#task-026) connects faction planning
+to the live economy and transport owners. The [scenario coverage](../validation/planning-policy-scenarios.md)
+includes both the reference model and live simulation. Authored session
+setup supplies goals, government policy, and explicit ship delegations.
+[TASK-136](../task-list.md#task-136) owns general ship work selection from
+the direction this planning domain publishes.
 
 Factions pursue goals across many ships and facilities and follow operating
 processes while doing so. Independent ships need goals and priorities of

@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using GalaxyCommand.Content;
 
+using GalaxyCommand.Simulation.Factions.Planning;
+
 namespace GalaxyCommand.Simulation;
 
 internal sealed record EconomyFacilityCheckpoint(
@@ -9,7 +11,10 @@ internal sealed record EconomyFacilityCheckpoint(
     LocationId LocationId,
     SystemPosition Position,
     MaterialId? ProductionOutput,
-    StationFacilityBinding? StationBinding = null, QualifiedContentKey? StationModuleDefinitionKey = null);
+    StationFacilityBinding? StationBinding = null, QualifiedContentKey? StationModuleDefinitionKey = null)
+{
+    internal Recipe? PlanningRecipe { get; init; }
+}
 
 internal sealed record SessionEconomyCheckpoint(
     IReadOnlyList<EconomyFacilityCheckpoint?> Facilities,
@@ -21,6 +26,10 @@ internal sealed record SessionEconomyCheckpoint(
     IdSequenceCheckpoint? LocationIds = null)
 {
     internal EventKey? PendingWake { get; init; }
+
+    internal FactionPlanningCheckpoint? Planning { get; init; }
+
+    internal EventKey? PendingPlanningWake { get; init; }
 }
 
 internal sealed record RetiredEconomyFacilityCheckpoint(

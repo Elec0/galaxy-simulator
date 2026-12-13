@@ -173,7 +173,7 @@ public sealed class LogisticsAssignmentReconciliationResult
 /// Candidate evaluation is stable and mutation-free; commit reduces complete
 /// candidate sets in ShipId order.
 /// </summary>
-public sealed class LogisticsSystem
+public sealed partial class LogisticsSystem
 {
     private const string AssignmentDomainName = "logistics-assignment";
     private const string PublicationDomainName = "logistics-publication";
@@ -383,7 +383,7 @@ public sealed class LogisticsSystem
                 source.Available(supply.MaterialId)));
         }
 
-        var demands = board.Demands.Select(demand =>
+        var demands = board.Demands.Where(demand => !demand.FactionControlled).Select(demand =>
             new LogisticsMarketDemandRead(
                 demand.Id,
                 demand.InventoryId,
@@ -398,7 +398,8 @@ public sealed class LogisticsSystem
     public static LogisticsAssignmentEvaluation EvaluateAssignments(
         LogisticsAssignmentBatch batch,
         ILogisticsNavigation navigation,
-        SimulationTime now)
+        SimulationTime now,
+        Func<ShipId, LocationId, bool>? canMatch = null)
     {
         ArgumentNullException.ThrowIfNull(batch);
         ArgumentNullException.ThrowIfNull(navigation);
@@ -414,7 +415,7 @@ public sealed class LogisticsSystem
 
             foreach (LogisticsMarketDemandRead demand in batch.Demands)
             {
-                if (demand.Remaining == Quantity.Zero)
+                if (demand.Remaining == Quantity.Zero || canMatch?.Invoke(freighter.ShipId, demand.LocationId) == false)
                 {
                     continue;
                 }
@@ -532,7 +533,8 @@ public sealed class LogisticsSystem
         ShipRegistry ships,
         InventoryRegistry inventories,
         ILogisticsNavigation navigation,
-        SimulationTime now)
+        SimulationTime now,
+        Func<ShipId, LocationId, bool>? canMatch = null)
     {
         var measurements = new List<RuntimeMeasurement>();
 
@@ -555,7 +557,7 @@ public sealed class LogisticsSystem
 
         stopwatch.Restart();
         LogisticsAssignmentEvaluation evaluation =
-            EvaluateAssignments(batch, navigation, now);
+            EvaluateAssignments(batch, navigation, now, canMatch);
         stopwatch.Stop();
         measurements.Add(new RuntimeMeasurement(
             AssignmentDomainName,

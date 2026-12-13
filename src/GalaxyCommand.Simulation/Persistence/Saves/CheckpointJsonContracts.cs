@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Numerics;
 using GalaxyCommand.Content;
+using GalaxyCommand.Simulation.Factions.Planning;
 
 namespace GalaxyCommand.Simulation;
 
@@ -10,6 +11,107 @@ internal static class CheckpointJsonContracts
     /// <summary>Registers only authoritative constructor state and retained init members in fixed wire order.</summary>
     internal static void Register(CheckpointValueCodec codec)
     {
+        codec.Object<FactionPlanningCheckpoint>(["Requests", "Delegations", "TransportAdmissions", "ProductionAdmissions", "ScheduledFreight", "Governments", "Disputes", "Goals", "Direction", "EmergencyReleases", "Assessments", "FreightDeliveries"]);
+        codec.Object<PlanningFreightDeliveryCredit>(["Version", "Job", "SourceInventoryId", "DestinationInventoryId", "MaterialId", "Quantity", "CompletedAt"]);
+        codec.Object<PlanningAssessmentCheckpoint>(["Assessments"]);
+        codec.Object<PlanningAssessment>(["Version", "AssessedAt", "Blocker", "Dependencies", "WakeAt", "Options"]);
+        codec.Object<PlanningOptionAssessment>(["Version", "Key", "ReadyAt", "Claims", "Freight"]);
+        codec.Object<ShipOccupancyClaim>(["Ship", "From", "Until"], ["WorkStep"]);
+        codec.Object<ProductionFacilityOccupancyClaim>(["Facility", "From", "Until"], ["WorkStep"]);
+        codec.Object<InventoryConsumptionClaim>(["Inventory", "Material", "Amount", "At"], ["WorkStep"]);
+        codec.Object<InventoryIntakeClaim>(["Inventory", "Amount", "At"], ["WorkStep"]);
+        codec.Union<PlanningClaim>([("ship", typeof(ShipOccupancyClaim)), ("facility", typeof(ProductionFacilityOccupancyClaim)),
+            ("consumption", typeof(InventoryConsumptionClaim)), ("intake", typeof(InventoryIntakeClaim))]);
+        codec.Object<PlanningDependency>(["Key", "Value"]);
+        codec.Object<PlanningDependencyKey>(["Kind", "OwnerKey", "SubjectKey"]);
+        codec.Enum<PlanningAssessmentBlocker>([("none", PlanningAssessmentBlocker.None), ("destination-capacity", PlanningAssessmentBlocker.DestinationCapacity),
+            ("no-eligible-freighter", PlanningAssessmentBlocker.NoEligibleFreighter), ("no-available-freighter", PlanningAssessmentBlocker.NoAvailableFreighter),
+            ("cargo-capacity", PlanningAssessmentBlocker.InsufficientCargoCapacity), ("source-stock", PlanningAssessmentBlocker.InsufficientSourceStock),
+            ("access-denied", PlanningAssessmentBlocker.AccessDenied), ("route-unavailable", PlanningAssessmentBlocker.RouteUnavailable),
+            ("delivery-window", PlanningAssessmentBlocker.DeliveryWindow), ("facility-unavailable", PlanningAssessmentBlocker.FacilityUnavailable),
+            ("recipe-unavailable", PlanningAssessmentBlocker.RecipeUnavailable), ("production-deadline", PlanningAssessmentBlocker.ProductionDeadlineMissed),
+            ("production-stock", PlanningAssessmentBlocker.InsufficientProductionStock), ("output-storage", PlanningAssessmentBlocker.OutputStorageUnavailable),
+            ("admission-rejected", PlanningAssessmentBlocker.AdmissionRejected), ("council-deferred", PlanningAssessmentBlocker.CouncilDeferred),
+            ("resource-conflict", PlanningAssessmentBlocker.ResourceConflict), ("revision-budget", PlanningAssessmentBlocker.RevisionBudgetExhausted)]);
+        codec.Enum<PlanningDependencyKind>([("stock", PlanningDependencyKind.InventoryStock), ("intake", PlanningDependencyKind.InventoryIntake),
+            ("supply-offer", PlanningDependencyKind.SupplyOffer), ("freighter", PlanningDependencyKind.Freighter), ("freighter-cargo", PlanningDependencyKind.FreighterCargo),
+            ("freighter-position", PlanningDependencyKind.FreighterPosition), ("endpoint-access", PlanningDependencyKind.EndpointAccess), ("navigation", PlanningDependencyKind.Navigation),
+            ("production-facility", PlanningDependencyKind.ProductionFacility), ("production-recipe", PlanningDependencyKind.ProductionRecipe),
+            ("commitment", PlanningDependencyKind.Commitment), ("government", PlanningDependencyKind.CouncilGovernment)]);
+        codec.Object<PlanningDirectionCheckpoint>(["LastId", "Directions", "Admissions"]);
+        codec.Object<PlanningDirection>(["Version", "Faction", "Objective", "Terms", "Scope", "EffectiveFrom", "ExpiresAt", "Work", "Withdrawn"]);
+        codec.Scalar<PlanningDirectionId>("Value");
+        codec.Object<PlanningDirectionVersion>(["Id", "Revision"]);
+        codec.Object<PlanningDirectionBinding>(["Ship", "Controller"]);
+        codec.Object<PlanningDirectionAdmission>(["Version", "Ship", "Reference", "ReleaseRequested"]);
+        codec.Object<PlanningDirectionWorkReference.Order>(["Id"]);
+        codec.Object<PlanningDirectionWorkReference.Transport>(["Id"]);
+        codec.Object<PlanningPriorityDirection>(["Work", "Weight", "Location"]);
+        codec.Object<PlanningConstraintDirection>(["Work", "Mode", "Location"]);
+        codec.Object<PlanningAssignmentDirection>(["Terms", "Alternatives", "ReviewBy"]);
+        codec.Union<PlanningDirectionWorkReference>([("order", typeof(PlanningDirectionWorkReference.Order)),
+            ("transport", typeof(PlanningDirectionWorkReference.Transport))]);
+        codec.Union<PlanningDirectionTerms>([("priority", typeof(PlanningPriorityDirection)),
+            ("constraint", typeof(PlanningConstraintDirection)), ("assignment", typeof(PlanningAssignmentDirection))]);
+        codec.Enum<PlanningWorkKind>([("freight", PlanningWorkKind.Freight), ("production", PlanningWorkKind.Production),
+            ("construction", PlanningWorkKind.Construction), ("patrol", PlanningWorkKind.Patrol),
+            ("reconnaissance", PlanningWorkKind.Reconnaissance), ("repair", PlanningWorkKind.Repair), ("mining", PlanningWorkKind.Mining)]);
+        codec.Enum<PlanningConstraintMode>([("require", PlanningConstraintMode.Require), ("prohibit", PlanningConstraintMode.Prohibit)]);
+        codec.Object<FactionPlanningDelegation>(["Faction", "Ship", "Controller"]);
+        codec.Object<FactionGovernmentSetup>(["Faction", "Government"]);
+        codec.Object<CouncilGovernment>(["Style", "Chair", "AvailableRoles"]);
+        codec.Scalar<CouncilDisputeId>("Value");
+        codec.Object<CouncilDisputeLedgerState>(["LastId", "Disputes"]);
+        codec.Object<CouncilDisputeRecord>(["Id", "Faction", "Requests", "RevisionUsed", "Status", "SplitFrom", "Decisions"]);
+        codec.Object<CouncilDisputeDecision>(["At", "Requests", "LinkedDisputes", "SelectedOptionKey", "SelectedRequests", "Source", "Comparison", "RevisionRequested", "EvidenceKey", "RevisionBudgetExhausted", "Options"]);
+        codec.Object<CouncilComparison>(["Criterion", "Tier", "Role", "ObjectiveId"]);
+        codec.Enum<CouncilDisputeStatus>([("active", CouncilDisputeStatus.Active), ("dormant", CouncilDisputeStatus.Dormant), ("closed", CouncilDisputeStatus.Closed)]);
+        codec.Enum<CouncilStyle>([("charter", CouncilStyle.Charter), ("chair-led", CouncilStyle.ChairLed), ("majority", CouncilStyle.Majority)]);
+        codec.Enum<CouncilRoleAvailability>([("none", CouncilRoleAvailability.None), ("military", CouncilRoleAvailability.Military),
+            ("industry", CouncilRoleAvailability.Industry), ("military-industry", CouncilRoleAvailability.MilitaryIndustry),
+            ("logistics", CouncilRoleAvailability.Logistics), ("military-logistics", CouncilRoleAvailability.MilitaryLogistics),
+            ("industry-logistics", CouncilRoleAvailability.IndustryLogistics), ("all", CouncilRoleAvailability.All)]);
+        codec.Enum<CouncilDecisionSource>([("none", CouncilDecisionSource.NoFeasibleOption), ("charter", CouncilDecisionSource.Charter),
+            ("chair", CouncilDecisionSource.Chair), ("majority", CouncilDecisionSource.Majority), ("charter-fallback", CouncilDecisionSource.CharterFallback)]);
+        codec.Enum<CouncilCriterion>([("none", CouncilCriterion.NoFeasibleOption), ("sole-option", CouncilCriterion.OnlyFeasibleOption),
+            ("outcome-count", CouncilCriterion.OutcomeCount), ("outcome-deadline", CouncilCriterion.OutcomeDeadline), ("protected-tier", CouncilCriterion.ProtectedTier),
+            ("primary-effect", CouncilCriterion.PrimaryEffect), ("supporting-effect", CouncilCriterion.SupportingEffect), ("readiness", CouncilCriterion.Readiness),
+            ("canonical-key", CouncilCriterion.CanonicalKey), ("majority-votes", CouncilCriterion.MajorityVotes), ("unavailable-role", CouncilCriterion.UnavailableRole)]);
+        codec.Object<PlanningTransportAdmission>(["Version", "Job", "Direction", "Forecast"]);
+        codec.Object<PlanningEmergencyRelease>(["Need", "Job", "ApprovedAt", "LastRejectedGeneration"]);
+        codec.Object<PlanningProductionAdmission>(["Version", "Facility", "Job"]);
+        codec.Object<ScheduledPlanningFreight>(["Version", "Option", "AfterJob"]);
+        codec.Object<FactionFreightOption>(["Request", "ShipId", "OfferId", "SourceInventoryId", "SourceLocationId", "StartsAt", "DeliveredAt"]);
+        codec.Object<FactionFreightRequest>(["DestinationInventoryId", "DestinationLocationId", "MaterialId", "Quantity", "LatestDelivery", "RequiredSourceInventoryId"]);
+        codec.Object<PlanningGoalCheckpoint>(["LastObjectiveId", "Policies", "PendingClosures"]);
+        codec.Object<PlanningGoalPolicyState>(["Policy", "Goal", "Evidence", "Credited", "Triggered", "Dirty", "NotBefore", "QueuedAt"]);
+        codec.Object<PlanningGoalPolicy>(["Key", "Tier", "Priority", "TriggerBelow", "Target", "Work", "RetryCadence", "Standing", "Deadline", "Alternatives"]);
+        codec.Object<PlanningGoalKey>(["Faction", "Kind", "Scope"]);
+        codec.Object<PlanningGoalSnapshot>(["Objective", "Key", "Status", "Blocker", "Remaining", "LastEvaluatedAt"]);
+        codec.Object<PlanningGoalEvidence>(["Key", "Achieved", "Blocker", "EarliestAchievableAt"]);
+        codec.Object<PlanningGoalClosure>(["Objective", "Reason"]);
+        codec.Enum<PlanningGoalKind>([("patrol-coverage", PlanningGoalKind.PatrolCoverage), ("production-shortfall", PlanningGoalKind.ProductionShortfall), ("reserve-stock", PlanningGoalKind.ReserveStock)]);
+        codec.Enum<PlanningGoalBlocker>([("none", PlanningGoalBlocker.None), ("missing-access", PlanningGoalBlocker.MissingAccess),
+            ("insufficient-stock", PlanningGoalBlocker.InsufficientStock), ("capacity-unavailable", PlanningGoalBlocker.CapacityUnavailable), ("route-unavailable", PlanningGoalBlocker.RouteUnavailable)]);
+        codec.Enum<PlanningGoalStatus>([("pending", PlanningGoalStatus.Pending), ("waiting", PlanningGoalStatus.Waiting), ("working", PlanningGoalStatus.Working),
+            ("monitoring", PlanningGoalStatus.Monitoring), ("completed", PlanningGoalStatus.Completed), ("deadline-missed", PlanningGoalStatus.DeadlineMissed), ("withdrawn", PlanningGoalStatus.Withdrawn)]);
+        codec.Scalar<PlanningObjectiveId>("Value");
+        codec.Scalar<PlanningRequestId>("Value");
+        codec.Object<PlanningRequestVersion>(["Id", "Revision"]);
+        codec.Object<PlanningRequest>(["Version", "Faction", "Role", "Objective", "Terms", "ReviewBy", "Predecessor", "Disposition", "Outcomes", "Alternatives", "Consequence"]);
+        codec.Enum<PlanningConsequence>([("routine", PlanningConsequence.Routine), ("role-material", PlanningConsequence.MaterialToRole),
+            ("irreversible-commitment", PlanningConsequence.IrreversibleCommitment), ("major-milestone", PlanningConsequence.MajorMilestone)]);
+        codec.Object<FreightPlanningTerms>(["DestinationInventory", "Destination", "Material", "Quantity", "LatestDelivery", "SourceInventory"]);
+        codec.Object<ProductionPlanningTerms>(["Facility", "Output", "LatestCompletion", "MinimumQuantity"]);
+        codec.Object<CouncilOutcome>(["Id", "Tier", "Deadline"]);
+        codec.Union<PlanningTerms>([("freight", typeof(FreightPlanningTerms)), ("production", typeof(ProductionPlanningTerms))]);
+        codec.Enum<CouncilRole>([("military", CouncilRole.Military), ("industry", CouncilRole.Industry), ("logistics", CouncilRole.Logistics)]);
+        codec.Enum<CouncilOutcomeTier>([("essential-operation", CouncilOutcomeTier.EssentialOperation), ("existing-commitment", CouncilOutcomeTier.ExistingCommitment), ("standing-goal", CouncilOutcomeTier.StandingGoal)]);
+        codec.Enum<PlanningRequestDisposition>([("pending", PlanningRequestDisposition.Pending),
+            ("blocked", PlanningRequestDisposition.Blocked), ("deferred", PlanningRequestDisposition.Deferred),
+            ("admitted", PlanningRequestDisposition.Admitted), ("satisfied", PlanningRequestDisposition.Satisfied),
+            ("unfulfilled", PlanningRequestDisposition.Unfulfilled), ("review-due", PlanningRequestDisposition.ReviewDue),
+            ("withdrawn", PlanningRequestDisposition.Withdrawn), ("superseded", PlanningRequestDisposition.Superseded)]);
         codec.Object<ActorControlCheckpoint>(["ShipId", "BaseController", "TemporaryOverride", "TemporaryOverrideReason", "Revision"]);
         codec.Object<ActorController>(["Kind", "Id"]);
         codec.Object<ActorControlRegistryCheckpoint>(["Actors"]);
@@ -135,7 +237,7 @@ internal static class CheckpointJsonContracts
         codec.Object<EconomicEvent.ProductionComplete>(["FacilityId", "JobId"]);
         codec.Object<EconomicEvent.Transport>(["Event"]);
         codec.Object<EconomicJobWorkState>(["RemainingMilliwork", "ActiveSince"]);
-        codec.Object<EconomyFacilityCheckpoint>(["FacilityId", "InventoryId", "LocationId", "Position", "ProductionOutput", "StationBinding", "StationModuleDefinitionKey"]);
+        codec.Object<EconomyFacilityCheckpoint>(["FacilityId", "InventoryId", "LocationId", "Position", "ProductionOutput", "StationBinding", "StationModuleDefinitionKey"], omittableExtraMembers: ["PlanningRecipe"]);
         codec.Object<EndScriptedOverrideCommand>(["ShipId", "ReleasePolicy", "ExpectedRevision"]);
         codec.Object<EnqueueStationShipCommand>(["RequestingPrincipal", "Station", "ExpectedStationRevision", "Module", "ExpectedFacility", "Design"]);
         codec.Scalar<EntityId>("Value");
@@ -173,6 +275,7 @@ internal static class CheckpointJsonContracts
         codec.Object<GameEvent.CargoExpiry>(["ObjectId"]);
         codec.Object<GameEvent.Economic>(["Event"]);
         codec.Object<GameEvent.EconomicReevaluation>([]);
+        codec.Object<GameEvent.FactionPlanningReevaluation>([]);
         codec.Object<GameEvent.SensorActionReevaluation>(["Work"]);
         codec.Object<GameEvent.SpatialInteraction>(["Forecast"]);
         codec.Object<GameEvent.SpatialMovement>(["Event"]);
@@ -320,7 +423,7 @@ internal static class CheckpointJsonContracts
         codec.Object<SensorPickedUpFact>(["Sensor", "ActingShipId", "SourceCommand"]);
         codec.Object<SensorRemovalReceipt>(["Result", "RemovedAt"]);
         codec.Object<SensorRemovedFact>(["Sensor", "Reason"]);
-        codec.Object<SessionEconomyCheckpoint>(["Facilities", "Production", "Construction", "Transport", "RetiredFacilities", "FacilityIds", "LocationIds"], ["PendingWake"]);
+        codec.Object<SessionEconomyCheckpoint>(["Facilities", "Production", "Construction", "Transport", "RetiredFacilities", "FacilityIds", "LocationIds"], ["PendingWake"], omittableExtraMembers: ["Planning", "PendingPlanningWake"]);
         codec.Object<SetDiplomaticConditionProposal>(["LowerPrincipalId", "UpperPrincipalId", "Condition", "Reason"], [], ["firstPrincipalId", "secondPrincipalId", "condition", "reason"]);
         codec.Object<SetStationModuleEnabledCommand>(["RequestingPrincipal", "Station", "ExpectedStationRevision", "Module", "Enabled"]);
         codec.Object<SetStationRecoveryDestinationCommand>(["RequestingPrincipal", "Station", "ExpectedStationRevision", "Project", "RecoveryInventory"]);
@@ -442,7 +545,7 @@ internal static class CheckpointJsonContracts
         codec.Scalar<Throughput>("UnitsPerSecond");
         codec.Scalar<TransitConnectionId>("Value");
         codec.Object<TransportBoardCheckpoint>(["Supplies", "Demands", "Jobs"]);
-        codec.Object<TransportDemandCheckpoint>(["Id", "InventoryId", "LocationId", "MaterialId", "Remaining", "Priority", "CreatedAt"]);
+        codec.Object<TransportDemandCheckpoint>(["Id", "InventoryId", "LocationId", "MaterialId", "Remaining", "Priority", "CreatedAt"], omittableExtraMembers: ["FactionControlled"]);
         codec.Object<TransportEvent.Arrive>(["JobId", "Generation", "Target"]);
         codec.Object<TransportEvent.FinishLoading>(["JobId", "Generation"]);
         codec.Object<TransportEvent.FinishUnloading>(["JobId", "Generation"]);
@@ -515,6 +618,7 @@ internal static class CheckpointJsonContracts
             ("cargo-expiry", typeof(GameEvent.CargoExpiry)),
             ("economic", typeof(GameEvent.Economic)),
             ("economic-reevaluation", typeof(GameEvent.EconomicReevaluation)),
+            ("faction-planning-reevaluation", typeof(GameEvent.FactionPlanningReevaluation)),
             ("sensor-action-reevaluation", typeof(GameEvent.SensorActionReevaluation)),
             ("spatial-interaction", typeof(GameEvent.SpatialInteraction)),
             ("spatial-movement", typeof(GameEvent.SpatialMovement)),

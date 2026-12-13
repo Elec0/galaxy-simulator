@@ -32,15 +32,7 @@ source of detailed scope and acceptance criteria.
 
 ## Current focus
 
-<a id="task-026"></a>
-
-- [ ] **TASK-026: Establish the faction planning domain**
-  - Design specified. Implement faction goals, the Military, Industry,
-    and Logistics council, bounded revisions, and ship-facing direction.
-  - Admit work through the existing domain owners and make logistical
-    disruption constrain achievable plans. Integrate with [TASK-136](#task-136).
-  - Add faction asymmetry only after one shared planning model is proven.
-  - Context: [Planning design](systems/autonomous-ship-work-selection.md) · [Scenario validation](validation/planning-policy-scenarios.md)
+No task is currently in progress.
 
 ## Near-term work
 
@@ -751,6 +743,17 @@ the project-level **Near-term work** section above.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Gameplay content](application/gameplay-content.md) · [Presentation snapshots](architecture/presentation-snapshots.md)
 
 ## Completed foundations
+
+<a id="task-026"></a>
+
+- [x] **TASK-026: Establish the faction planning domain**
+  - Implemented faction goals, the Military, Industry, and Logistics council,
+    bounded revisions, and persistent request and dispute state.
+  - Connected freight and production decisions to authoritative owner admission,
+    including shared capacity, recovery, and emergency release.
+  - Published delegated ship direction. [TASK-136](#task-136) retains general
+    autonomous work selection and its integration with faction direction.
+  - Context: [Planning design](systems/autonomous-ship-work-selection.md) · [Scenario validation](validation/planning-policy-scenarios.md)
 
 <a id="task-053"></a>
 

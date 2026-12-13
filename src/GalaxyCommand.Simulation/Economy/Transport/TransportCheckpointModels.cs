@@ -27,7 +27,10 @@ internal sealed record TransportDemandCheckpoint(
     MaterialId MaterialId,
     Quantity Remaining,
     DemandPriority Priority,
-    SimulationTime CreatedAt);
+    SimulationTime CreatedAt)
+{
+    public bool? FactionControlled { get; init; }
+}
 
 internal sealed record TransportJobCheckpoint(
     TransportJobId Id,

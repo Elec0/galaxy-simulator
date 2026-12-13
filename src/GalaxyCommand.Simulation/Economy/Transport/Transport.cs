@@ -78,7 +78,8 @@ public sealed class DemandRequest
         MaterialId materialId,
         Quantity remaining,
         DemandPriority priority,
-        SimulationTime createdAt)
+        SimulationTime createdAt,
+        bool factionControlled = false)
     {
         Id = id;
         InventoryId = inventoryId;
@@ -87,6 +88,7 @@ public sealed class DemandRequest
         Remaining = remaining;
         Priority = priority;
         CreatedAt = createdAt;
+        FactionControlled = factionControlled;
     }
 
     public DemandRequestId Id { get; }
@@ -96,6 +98,7 @@ public sealed class DemandRequest
     public Quantity Remaining { get; internal set; }
     public DemandPriority Priority { get; }
     public SimulationTime CreatedAt { get; }
+    internal bool FactionControlled { get; }
 }
 
 public sealed class Freighter
@@ -261,6 +264,16 @@ public sealed class TransportIdSequences
     internal DemandRequestId AllocateDemand() => _demands.Allocate();
     internal TransportJobId AllocateJob() => _jobs.Allocate();
 
+    /// <summary>Reads both identities so a faction admission can reject before changing either sequence.</summary>
+    internal bool TryPeekFactionAssignment(out DemandRequestId demand, out TransportJobId job)
+    {
+        bool hasDemand = _demands.TryPeek(out demand);
+        return _jobs.TryPeek(out job) && hasDemand;
+    }
+
+    internal bool CanAllocateFactionAssignments(ulong count) =>
+        _demands.CanAllocate(count) && _jobs.CanAllocate(count);
+
     internal TransportIdSequencesCheckpoint CaptureCheckpoint() =>
         new(
             _offers.CaptureCheckpoint(),
@@ -364,7 +377,10 @@ public sealed partial class TransportBoard
                 demand.MaterialId,
                 demand.Remaining,
                 demand.Priority,
-                demand.CreatedAt)).ToArray(),
+                demand.CreatedAt)
+            {
+                FactionControlled = demand.FactionControlled ? true : null,
+            }).ToArray(),
             _jobs.Values.Select(job => new TransportJobCheckpoint(
                 job.Id,
                 job.ShipId,
@@ -477,6 +493,7 @@ public sealed partial class TransportBoard
 
         if (!_supplies.TryGetValue(candidate.OfferId, out SupplyOffer? supply)
             || !_demands.TryGetValue(candidate.DemandId, out DemandRequest? demand)
+            || demand.FactionControlled
             || supply.MaterialId != demand.MaterialId)
         {
             return null;
@@ -845,10 +862,15 @@ public sealed partial class TransportBoard
         }
     }
 
+    /// <summary>Releases a job's unused claims and leaves already loaded material aboard its carrier.</summary>
     public bool CancelOrInterrupt(
         TransportJobId jobId,
         Freighter freighter,
-        InventoryRegistry inventories)
+        InventoryRegistry inventories) =>
+        CancelOrInterrupt(jobId, freighter, inventories, loadingCommitted: false);
+
+    /// <summary>Can cancel between a committed loading transfer and its next route decision.</summary>
+    private bool CancelOrInterrupt(TransportJobId jobId, Freighter freighter, InventoryRegistry inventories, bool loadingCommitted)
     {
         TransportJob job = GetRequiredJob(jobId);
         if (job.ShipId != freighter.ShipId)
@@ -870,7 +892,7 @@ public sealed partial class TransportBoard
                 $"Freighter {freighter.ShipId} is not assigned to job {jobId}.");
         }
 
-        bool cargoLoaded = job.Status is TransportJobStatus.WaitingForRouteToDestination
+        bool cargoLoaded = loadingCommitted || job.Status is TransportJobStatus.WaitingForRouteToDestination
             or TransportJobStatus.TravelingToDestination
             or TransportJobStatus.WaitingForDestinationCapacity
             or TransportJobStatus.Unloading;
@@ -880,7 +902,9 @@ public sealed partial class TransportBoard
         Inventory? destination = null;
 
         DemandRequest demand = _demands[job.DemandRequestId];
-        Quantity restoredDemand = demand.Remaining.Add(job.Quantity);
+        Quantity restoredDemand = demand.FactionControlled
+            ? demand.Remaining
+            : demand.Remaining.Add(job.Quantity);
         SupplyOffer? supply = null;
         Quantity? restoredSupply = null;
         if (!cargoLoaded)
@@ -931,7 +955,7 @@ public sealed partial class TransportBoard
         Quantity cargoCapacity)
     {
         TransportAssignmentCandidate? best = null;
-        foreach (DemandRequest demand in _demands.Values.Where(d => d.Remaining > Quantity.Zero))
+        foreach (DemandRequest demand in _demands.Values.Where(d => !d.FactionControlled && d.Remaining > Quantity.Zero))
         {
             foreach (SupplyOffer supply in _supplies.Values.Where(s =>
                 s.Remaining > Quantity.Zero && s.MaterialId == demand.MaterialId))
@@ -983,8 +1007,22 @@ public sealed partial class TransportBoard
         return best;
     }
 
+    /// <summary>Commits a validated market assignment through the shared transport reservation path.</summary>
     private TransportJobId CommitAssignment(
         TransportAssignmentCandidate candidate,
+        TransportIdSequences ids,
+        IdSequence<ReservationId> reservationIds,
+        Freighter freighter,
+        InventoryRegistry inventories,
+        SimulationTime now) =>
+        CommitAssignment(_supplies[candidate.OfferId], _demands[candidate.DemandId], candidate.Quantity,
+            ids, reservationIds, freighter, inventories, now);
+
+    /// <summary>Creates the reservation and job once its owner has validated the selected work.</summary>
+    private TransportJobId CommitAssignment(
+        SupplyOffer supply,
+        DemandRequest demand,
+        Quantity quantity,
         TransportIdSequences ids,
         IdSequence<ReservationId> reservationIds,
         Freighter freighter,
@@ -993,18 +1031,16 @@ public sealed partial class TransportBoard
     {
         TransportJobId jobId = ids.AllocateJob();
         ReservationId reservationId = reservationIds.Allocate();
-        SupplyOffer supply = _supplies[candidate.OfferId];
-        DemandRequest demand = _demands[candidate.DemandId];
         Inventory source = inventories.Get(supply.InventoryId)
             ?? throw new KeyNotFoundException($"Unknown inventory {supply.InventoryId}.");
         source.Reserve(
             reservationId,
             supply.MaterialId,
-            candidate.Quantity,
+            quantity,
             new ReservationOwner.TransportJob(jobId));
 
-        supply.Remaining = supply.Remaining.Subtract(candidate.Quantity);
-        demand.Remaining = demand.Remaining.Subtract(candidate.Quantity);
+        supply.Remaining = supply.Remaining.Subtract(quantity);
+        demand.Remaining = demand.Remaining.Subtract(quantity);
         var job = new TransportJob(
             jobId,
             freighter.ShipId,
@@ -1015,7 +1051,7 @@ public sealed partial class TransportBoard
             demand.InventoryId,
             demand.LocationId,
             supply.MaterialId,
-            candidate.Quantity,
+            quantity,
             reservationId,
             now);
         _jobs.Add(jobId, job);
@@ -1150,7 +1186,11 @@ public sealed partial class TransportBoard
         SupplyOffer supply = _supplies[job.SupplyOfferId];
         DemandRequest demand = _demands[job.DemandRequestId];
         supply.Remaining = supply.Remaining.Add(job.Quantity);
-        demand.Remaining = demand.Remaining.Add(job.Quantity);
+        // The faction owner must reconsider failed selected work before it can consume another freighter.
+        if (!demand.FactionControlled)
+        {
+            demand.Remaining = demand.Remaining.Add(job.Quantity);
+        }
         SetJobState(job, TransportJobStatus.FailedBeforeLoading);
         freighter.ActiveJobId = null;
     }

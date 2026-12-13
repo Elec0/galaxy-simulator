@@ -5,6 +5,87 @@ namespace GalaxyCommand.Simulation.Tests;
 public sealed class TransportCheckpointTests
 {
     [Fact]
+    public void RestorePreservesFactionControlOfSelectedFreightAfterOwnerCancellation()
+    {
+        Fixture fixture = CreateFixture();
+        LocationId origin = fixture.Ships.GetFreighter(fixture.ShipId)!.LocationId;
+        SupplyOfferId offer = fixture.Board.PublishSupply(
+            fixture.Ids, fixture.SourceInventoryId, origin, fixture.MaterialId, new Quantity(4));
+        Freighter original = fixture.Ships.GetFreighter(fixture.ShipId)!;
+        var request = new FactionFreightRequest(fixture.DestinationInventoryId, origin, fixture.MaterialId, new Quantity(4));
+        FactionFreightOption selected = Assert.Single(LogisticsSystem.AssessFactionFreight(fixture.Board,
+            [original], fixture.Inventories, fixture.Navigation, fixture.Timing, request, SimulationTime.Zero).Options);
+        TransportJobId jobId = Assert.IsType<TransportJobId>(LogisticsSystem.TryAdmitFactionFreight(selected, fixture.Board,
+            fixture.Ids, fixture.ReservationIds, fixture.Ships, fixture.Inventories, fixture.Navigation, fixture.Timing, SimulationTime.Zero));
+
+        RestoredTransportOwner restored = Restore(fixture);
+        Freighter restoredShip = restored.Ships.GetFreighter(fixture.ShipId)!;
+        Assert.True(restored.Board.CancelOrInterrupt(jobId, restoredShip, fixture.Inventories));
+
+        Assert.True(Assert.Single(restored.CaptureCheckpoint().Board.Demands)!.FactionControlled);
+        Assert.Equal(new Quantity(4), restored.Board.GetSupply(offer)?.Remaining);
+        Assert.Equal(Quantity.Zero, restored.Board.PendingDeliveryQuantity(fixture.DestinationInventoryId, fixture.MaterialId));
+        Assert.Null(restored.Board.AssignBest(restored.Ids, restored.ReservationIds, restoredShip,
+            fixture.Inventories, fixture.Navigation, SimulationTime.Zero));
+    }
+
+    [Fact]
+    public void FactionReleaseWaitsForPhysicalBoundaryAndPreservesCargo()
+    {
+        Fixture fixture = CreateFixture();
+        TransportJobId jobId = PublishAssignAndStart(fixture);
+        TransportJob job = fixture.Board.GetJob(jobId)!;
+        Inventory source = fixture.Inventories.Get(job.SourceInventoryId)!;
+        Inventory cargo = fixture.Inventories.Get(fixture.CargoInventoryId)!;
+
+        FactionFreightReleaseReceipt pending = fixture.Board.TryReleaseFactionFreight(jobId, job.Generation,
+            fixture.Ships, fixture.Inventories, SimulationTime.Zero, _ => true);
+        Assert.Equal(FactionFreightReleaseStatus.AwaitingSafeBoundary, pending.Status);
+        Assert.Equal(job.TransitionAt, pending.Time);
+        Assert.Equal(jobId, fixture.Freighter.ActiveJobId);
+        Assert.Equal(job.Quantity, source.Reserved(job.MaterialId));
+
+        ScheduledEvent<TransportEvent> loading = Assert.IsType<ScheduledEvent<TransportEvent>>(
+            fixture.Agenda.PopNextThrough(new SimulationTime(10_000)));
+        TransportEventCoreCommit boundary = fixture.Board.CommitEventCore(loading.Payload, fixture.Freighter,
+            fixture.Inventories, fixture.Navigation, loading.Key.Timestamp);
+        FactionFreightReleaseReceipt released = fixture.Board.TryReleaseFactionFreight(jobId, job.Generation,
+            fixture.Ships, fixture.Inventories, loading.Key.Timestamp, _ => true, boundary);
+
+        Assert.Equal(FactionFreightReleaseStatus.Released, released.Status);
+        Assert.Equal(loading.Key.Timestamp, released.Time);
+        Assert.Equal(Quantity.Zero, released.ReleasedSource);
+        Assert.Equal(job.Quantity, released.RetainedCargo);
+        Assert.Equal(job.Quantity, cargo.Stored(job.MaterialId));
+        Assert.Equal(new Quantity(6), source.Stored(job.MaterialId));
+        Assert.Null(fixture.Freighter.ActiveJobId);
+    }
+
+    [Fact]
+    public void FactionReleaseRejectsMissingAuthorityOrStaleJobAndReturnsActualSourceRelease()
+    {
+        Fixture fixture = CreateFixture();
+        fixture.Board.PublishSupply(fixture.Ids, fixture.SourceInventoryId, fixture.LocationId, fixture.MaterialId, new Quantity(4));
+        fixture.Board.PublishDemand(fixture.Ids, fixture.DestinationInventoryId, fixture.LocationId, fixture.MaterialId,
+            new Quantity(4), new DemandPriority(1), SimulationTime.Zero);
+        TransportJobId jobId = Assert.IsType<TransportJobId>(fixture.Board.AssignBest(fixture.Ids, fixture.ReservationIds,
+            fixture.Freighter, fixture.Inventories, fixture.Navigation, SimulationTime.Zero));
+        TransportJob job = fixture.Board.GetJob(jobId)!;
+
+        Assert.Equal(FactionFreightReleaseStatus.Rejected, fixture.Board.TryReleaseFactionFreight(jobId,
+            job.Generation, fixture.Ships, fixture.Inventories, SimulationTime.Zero, _ => false).Status);
+        Assert.Equal(FactionFreightReleaseStatus.Rejected, fixture.Board.TryReleaseFactionFreight(jobId,
+            job.Generation.Next(), fixture.Ships, fixture.Inventories, SimulationTime.Zero, _ => true).Status);
+
+        FactionFreightReleaseReceipt released = fixture.Board.TryReleaseFactionFreight(jobId, job.Generation,
+            fixture.Ships, fixture.Inventories, SimulationTime.Zero, _ => true);
+        Assert.Equal(FactionFreightReleaseStatus.Released, released.Status);
+        Assert.Equal(job.Quantity, released.ReleasedSource);
+        Assert.Equal(Quantity.Zero, released.RetainedCargo);
+        Assert.Equal(Quantity.Zero, fixture.Inventories.Get(job.SourceInventoryId)!.Reserved(job.MaterialId));
+    }
+
+    [Fact]
     public void RestorePreservesLoadingContinuationAndAllocatorPositions()
     {
         Fixture fixture = CreateFixture();
