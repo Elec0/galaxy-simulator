@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <!-- The experiment compiles unmodified upstream code alongside the harness. -->
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(FluidHtnSource)/Fluid-HTN/**/*.cs"
+             Exclude="$(FluidHtnSource)/Fluid-HTN/Properties/AssemblyInfo.cs;$(FluidHtnSource)/Fluid-HTN/obj/**/*.cs" />
+  </ItemGroup>
+  <Target Name="CheckFluidHtnSource" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(FluidHtnSource)/Fluid-HTN/Domain.cs')"
+           Text="Set FluidHtnSource to the Fluid HTN checkout described in docs/validation/faction-planning-library-evaluation.md." />
+  </Target>
+</Project>

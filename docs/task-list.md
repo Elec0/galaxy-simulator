@@ -40,6 +40,15 @@ No task is currently queued here.
 
 ## Future parking lot
 
+<a id="task-135"></a>
+
+- [ ] **TASK-135: Verify OR-Tools allocation on desktop targets**
+  - Low priority. Resume when a Windows test machine is available.
+  - Replay the pinned OR-Tools fixtures on Windows and macOS with the game's
+    .NET 8 runtime. Verify native package loading and the canonical assignment
+    digest through the Godot desktop exports.
+  - Context: [OR-Tools desktop verification](validation/ortools-freighter-allocation.md#adoption-status)
+
 <a id="task-129"></a>
 
 - [ ] **TASK-129: Define mod disablement and saved-game compatibility**
@@ -462,6 +471,8 @@ the project-level **Near-term work** section above.
   - Retain enough decisions and facts to explain behavior to the player without
     preserving an unlimited event log.
 
+<a id="task-026"></a>
+
 - [ ] **TASK-026: Expand faction strategic planning**
   - Turn priorities into executable objectives and orders.
   - Make logistical disruption constrain achievable plans.
@@ -743,6 +754,19 @@ the project-level **Near-term work** section above.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Gameplay content](application/gameplay-content.md) · [Presentation snapshots](architecture/presentation-snapshots.md)
 
 ## Completed foundations
+
+<a id="task-134"></a>
+
+- [x] **TASK-134: Evaluate faction planning libraries**
+  - Deferred Fluid HTN and TreesearchLib based on the production and bounded
+    allocation experiments. Retained the small production regression.
+  - OR-Tools is the leading candidate for one-trip allocation. Benchmarked
+    the accepted tie-break against exhaustive cases and the shared workloads.
+    [TASK-135](#task-135) retains desktop verification.
+  - Selected direct C# for proposal scoring and the existing simulation for
+    freight testing. Deferred Gaia and SimSharp.
+  - Reviewed OpenRA as an architecture reference for [TASK-026](#task-026).
+  - Context: [Faction planning library evaluation](validation/faction-planning-library-evaluation.md)
 
 <a id="task-125"></a>
 

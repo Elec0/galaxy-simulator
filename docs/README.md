@@ -104,6 +104,7 @@ Player-facing application behavior, presentation requirements, and content compo
 
 Acceptance specifications, benchmark targets, and recorded measurements. Measurement documents retain the context and limits of their original runs.
 
+- [Faction planning library evaluation](validation/faction-planning-library-evaluation.md)
 - [Phase 1 simulation specification](validation/phase-1-simulation-spec.md)
 - [Scale targets and benchmark architecture](validation/scale-and-benchmark-targets.md)
 - [Spatial interaction proximity measurements](validation/interaction-performance-baseline.md)
