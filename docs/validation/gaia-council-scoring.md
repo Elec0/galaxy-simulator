@@ -1,6 +1,6 @@
 # Gaia council scoring evaluation
 
-[Library evaluation](faction-planning-library-evaluation.md) · [TASK-134](../task-list.md#task-134)
+[Library evaluation](faction-planning-library-evaluation.md) · [TASK-134](../task-list.md#task-134) · [Council design](../systems/autonomous-ship-work-selection.md#faction-council)
 
 For the freighter dispute, direct C# already produces clear reasons for
 selecting or rejecting a proposal. Adding weighted utility changes when

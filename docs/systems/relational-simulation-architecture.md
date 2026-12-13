@@ -284,12 +284,13 @@ jurisdiction may not be the same gameplay object.
 
 ### Strategic goals
 
-Strategic goals are principal-owned state, but not relationship state.
-Player-facing descriptions may still call them a power's goals. `TASK-026`
-will define their identity, selection, evaluation cadence, and conversion into
-requirements and orders. That planner may read an immutable relationship view
-and submit ordinary work proposals. It may not mutate standing, diplomacy,
-grants, assets, or economic inventories directly.
+The [faction planning domain](autonomous-ship-work-selection.md#domain-ownership)
+owns each principal's strategic goals. Player-facing descriptions may still
+call them a power's goals. `TASK-026` will define their identity, selection,
+evaluation cadence, and conversion into requirements and orders. The planning
+domain may read an immutable relationship view and submit ordinary work
+proposals. Relationship, asset, and inventory changes go through their
+respective domain owners.
 
 ## Effects and deterministic commit
 

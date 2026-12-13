@@ -81,6 +81,7 @@ Gameplay rules and their system-specific technical contracts live together.
 - [Actor control and order lifecycle](systems/actor-control-and-orders.md)
 - [Group and fleet commands](systems/group-and-fleet-commands.md)
 - [Individual NPC scope](systems/individual-npc-scope.md)
+- [Autonomous ship work selection](systems/autonomous-ship-work-selection.md)
 
 ### Dialogue, observation, and combat
 
@@ -105,6 +106,7 @@ Player-facing application behavior, presentation requirements, and content compo
 Acceptance specifications, benchmark targets, and recorded measurements. Measurement documents retain the context and limits of their original runs.
 
 - [Faction planning library evaluation](validation/faction-planning-library-evaluation.md)
+- [Faction and ship planning scenarios](validation/planning-policy-scenarios.md)
 - [Phase 1 simulation specification](validation/phase-1-simulation-spec.md)
 - [Scale targets and benchmark architecture](validation/scale-and-benchmark-targets.md)
 - [Spatial interaction proximity measurements](validation/interaction-performance-baseline.md)

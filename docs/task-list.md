@@ -32,11 +32,27 @@ source of detailed scope and acceptance criteria.
 
 ## Current focus
 
-No task is currently in progress.
+<a id="task-026"></a>
+
+- [ ] **TASK-026: Establish the faction planning domain**
+  - Design specified. Implement faction goals, the Military, Industry,
+    and Logistics council, bounded revisions, and ship-facing direction.
+  - Admit work through the existing domain owners and make logistical
+    disruption constrain achievable plans. Integrate with [TASK-136](#task-136).
+  - Add faction asymmetry only after one shared planning model is proven.
+  - Context: [Planning design](systems/autonomous-ship-work-selection.md) · [Scenario validation](validation/planning-policy-scenarios.md)
 
 ## Near-term work
 
-No task is currently queued here.
+<a id="task-136"></a>
+
+- [ ] **TASK-136: Implement autonomous ship work selection**
+  - Implement the deterministic selection, authority, contention, retry,
+    save, and explanation contracts defined by [TASK-053](#task-053).
+  - Use shared order admission, the existing freight wave, and approved
+    NPC state views. Integrate faction direction with [TASK-026](#task-026)
+    and keep the selection policy compatible with competence in `TASK-042`.
+  - Context: [Ship work selection](systems/autonomous-ship-work-selection.md#ship-work-selection) · [Scenario validation](validation/planning-policy-scenarios.md)
 
 ## Future parking lot
 
@@ -395,18 +411,6 @@ the project-level **Near-term work** section above.
     read boundary and player-only fog-of-war accepted by completed `TASK-020`,
     and coordinate faction objectives and order generation with `TASK-026`.
 
-- [ ] **TASK-053: Define autonomous ship work selection**
-  - Define how non-player ships discover, evaluate, select, and stop ordinary
-    work through the same commands and order lifecycle used by player intent.
-  - Separate ship-local policy from faction strategy, define authoritative
-    policy ownership, stable inputs, cadence, contention and tie-breaking,
-    bounded retry, explanation, snapshots, and save requirements.
-  - Build on `TASK-006` and the production domain owners from `TASK-009` and
-    `TASK-034`; retain the authoritative autonomous-read boundary accepted by
-    completed `TASK-020`, and coordinate faction objectives with `TASK-026`
-    and bounded competence with `TASK-042`.
-  - Context: [Vision](direction/vision.md) · [Player experience](direction/player-experience.md) · [Runtime orchestration](architecture/runtime-orchestration.md) · [Actor control and order lifecycle](systems/actor-control-and-orders.md)
-
 ### Mid term
 
 - [ ] **TASK-086: Define persistent groups and fleet lifecycle**
@@ -470,13 +474,6 @@ the project-level **Near-term work** section above.
 - [ ] **TASK-025: Define bounded explanation history**
   - Retain enough decisions and facts to explain behavior to the player without
     preserving an unlimited event log.
-
-<a id="task-026"></a>
-
-- [ ] **TASK-026: Expand faction strategic planning**
-  - Turn priorities into executable objectives and orders.
-  - Make logistical disruption constrain achievable plans.
-  - Add faction asymmetry only after one shared planning model is proven.
 
 - [ ] **TASK-029: Add long-running stability and performance suites**
   - Add increasing-scale scenarios, invariant checks, benchmarks, and
@@ -754,6 +751,14 @@ the project-level **Near-term work** section above.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Gameplay content](application/gameplay-content.md) · [Presentation snapshots](architecture/presentation-snapshots.md)
 
 ## Completed foundations
+
+<a id="task-053"></a>
+
+- [x] **TASK-053: Define autonomous ship work selection**
+  - Defined faction direction, independent ship goals, eligibility, ranking,
+    admission, contention, interruption, and persistence. [TASK-136](#task-136)
+    retains runtime implementation and integration with [TASK-026](#task-026).
+  - Context: [Autonomous ship work selection](systems/autonomous-ship-work-selection.md) · [Scenario validation](validation/planning-policy-scenarios.md)
 
 <a id="task-134"></a>
 

@@ -1,6 +1,6 @@
 # OpenRA planner organization review
 
-[Library evaluation](faction-planning-library-evaluation.md) · [TASK-026](../task-list.md#task-026)
+[Library evaluation](faction-planning-library-evaluation.md) · [TASK-026](../task-list.md#task-026) · [Faction council](../systems/autonomous-ship-work-selection.md#faction-council)
 
 OpenRA is a useful precedent for giving specialized modules clear
 responsibilities and explicit ways to communicate. Its bot host runs
@@ -58,4 +58,6 @@ policy or uses the approved one-round revision to ask whether a smaller
 resupply would let both deliveries proceed. The transport owner commits
 the chosen work through the existing lifecycle.
 
-The faction planning contract belongs to TASK-026. This review imports no OpenRA code.
+The [faction planning design](../systems/autonomous-ship-work-selection.md#planning-architecture)
+specifies the proposal and assessment fields, planner cadence, chair
+selection, and voting rules. This review imports no OpenRA code.

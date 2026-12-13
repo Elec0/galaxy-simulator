@@ -1,6 +1,6 @@
 # Faction and ship planning scenarios
 
-[Faction planning implementation](../task-list.md#task-026)
+[Planning contract](../systems/autonomous-ship-work-selection.md) · [Faction planning implementation](../task-list.md#task-026) · [Ship selection implementation](../task-list.md#task-136)
 
 The [reference fixtures](../../benchmarks/experiments/planning-policy/test_reference.py)
 exercise the decision rules with controlled inputs. Resource feasibility

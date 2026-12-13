@@ -1,6 +1,6 @@
 # Faction planning library evaluation
 
-[Documentation index](../README.md) · [TASK-134](../task-list.md#task-134)
+[Documentation index](../README.md) · [TASK-134](../task-list.md#task-134) · [Planning architecture](../systems/autonomous-ship-work-selection.md#planning-architecture)
 
 The evaluation asks whether a library can generate or improve a faction
 planner's proposal while Galaxy Command owns the council decision, the
