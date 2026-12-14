@@ -72,7 +72,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
         _economy = setup.Economy is null
             ? null
             : new SessionEconomyOwner(setup.Economy, _lifecycle);
-        _economy?.BindPlanningController(CanUseFactionFreighter);
+        _economy?.BindFreightEligibility(CanStartAutonomousFreight, CanUseFactionFreighter);
         _economy?.BindPlanningDirectionAuthority(CaptureFactionDirectionAuthority);
         PublishInitialFactionDirections(setup.Economy?.InitialPlanningDirections ?? []);
         _inventoryCommit = new InventoryCommitOwner(_lifecycle.Inventories);
@@ -100,7 +100,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
         CargoDispositionPolicy? cargoPolicy,
         PhysicalDefinitionCatalog? cargoDefinitions,
         StationRuntimeCheckpoint? stations, EventKey? economicWake, StationTargetContinuationCheckpoint? stationTargetContinuation,
-        EventKey? planningWake)
+        EventKey? planningWake, AutonomousCargoSelectionCheckpoint? autonomousCargoSelection)
     {
         _facts = facts;
         _worldTopology = worldTopology;
@@ -118,7 +118,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
         _cargoDefinitions = cargoDefinitions ?? new PhysicalDefinitionCatalog(sensorDeployableDefinitions.Select(definition => definition.Physical));
         _sensorRadii = BuildSensorRadii(_shipDefinitions);
         _economy = economy;
-        _economy?.BindPlanningController(CanUseFactionFreighter);
+        _economy?.BindFreightEligibility(CanStartAutonomousFreight, CanUseFactionFreighter);
         _economy?.BindPlanningDirectionAuthority(CaptureFactionDirectionAuthority);
         _economicWake = economicWake;
         _factionPlanningWake = planningWake;
@@ -133,6 +133,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
 
         _engine = engine.Value!;
         _agenda = _engine.Agenda;
+        RestoreAutonomousCargoSelection(autonomousCargoSelection);
         if (stations is not null)
         {
             CheckpointResult<StationRuntimeOwner> restoredStations = StationRuntimeOwner.Restore(stations, _lifecycle,
@@ -165,7 +166,11 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
             return _inventoryCommit.RejectBatchForAdmission(submitted, InventoryCommitRejectionReason.IdentifierCapacityExhausted);
         Dictionary<ShipId, SensorActionFailure?> before = CaptureSensorEligibility();
         InventoryCommitBatchResult result = _inventoryCommit.CommitBatch(submitted);
-        if (result.Outcomes.Any(outcome => outcome.WasApplied)) RequestEconomicReevaluation();
+        if (result.Outcomes.Any(outcome => outcome.WasApplied))
+        {
+            RequestEconomicReevaluation();
+            NotifyAutonomousCargoChanged();
+        }
         InvalidateSensorEligibility(before);
         _stations?.Reconcile(CurrentTime);
         return result;
@@ -292,7 +297,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
             _relationships.CaptureCheckpoint(),
             economyCheckpoint,
             _inventoryCommit.CaptureCheckpoint(), cargo?.Value, attempts?.Value,
-            Array.AsReadOnly(_cargoTargets.Values.OrderBy(target => target.OrderId.Value).ToArray()), _stations?.CaptureCheckpoint(), CaptureStationTargetContinuation());
+            Array.AsReadOnly(_cargoTargets.Values.OrderBy(target => target.OrderId.Value).ToArray()), _stations?.CaptureCheckpoint(),
+            CaptureStationTargetContinuation(), CaptureAutonomousCargoSelection());
         CheckpointValidationFailure? ownerFailure = ValidateActorOwnership(checkpoint);
         if (ownerFailure is not null)
         {
@@ -502,7 +508,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
                 policies.Value.ShipDefinitions,
                 policies.Value.SensorDeployableDefinitions,
                 policies.Value.CargoPolicy, definitions, checkpoint.Stations, checkpoint.Economy?.PendingWake,
-                checkpoint.StationTargetContinuation, checkpoint.Economy?.PendingPlanningWake);
+                checkpoint.StationTargetContinuation, checkpoint.Economy?.PendingPlanningWake, checkpoint.AutonomousCargoSelection);
         }
         catch (InvalidOperationException error)
         {
@@ -605,6 +611,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
             return new("$.checkpoint.economy.pendingPlanningWake", "The planning wake identity and its agenda envelope must agree.");
         CheckpointValidationFailure? targetFailure = ValidateStationTargetContinuation(checkpoint);
         if (targetFailure is not null) return targetFailure;
+        CheckpointValidationFailure? autonomousCargoFailure = ValidateAutonomousCargoSelection(checkpoint);
+        if (autonomousCargoFailure is not null) return autonomousCargoFailure;
         CheckpointValidationFailure? movementFailure =
             ValidateActiveMovementEvents(checkpoint);
         if (movementFailure is not null)
@@ -663,6 +671,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
                     && scheduled.Key.Phase == EventPhase.Decision
                     && scheduled.Key.Timestamp > checkpoint.Engine.Agenda.CurrentTime && scheduled.Generation.Value == 0,
                 GameEvent.StationTargetContinuation => checkpoint.StationTargetContinuation?.Key == scheduled.Key,
+                GameEvent.AutonomousCargoSelection => checkpoint.AutonomousCargoSelection?.Wake == scheduled.Key,
                 GameEvent.StationWork work => scheduled.Key.Phase == EventPhase.PhysicalCompletion
                     && checkpoint.Stations is { } stations && stations.Stations.Any(station => station.Id == work.Station
                         && station.Projects.Any(project => project.Id == work.Project && project.Pending == scheduled.Key

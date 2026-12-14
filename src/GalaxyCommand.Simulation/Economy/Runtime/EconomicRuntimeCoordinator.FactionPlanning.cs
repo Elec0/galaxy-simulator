@@ -314,7 +314,7 @@ public sealed partial class EconomicRuntimeCoordinator
     {
         if (chosen.Bids.Any(bid => !planning.IsCurrent(bid.Request.Version) || bid.Freight is { } option
             && (planning.FindDelegation(option.ShipId) is not { } delegation
-                || CanControlFactionFreighter?.Invoke(delegation) != true
+                || !CanMatchFactionFreight(delegation)
                 || !DirectionAllowsFreight(planning, bid.Request, option, now))))
             return;
 
@@ -445,7 +445,7 @@ public sealed partial class EconomicRuntimeCoordinator
 
     /// <summary>Returns only live, explicitly delegated freighters the active controller still allows.</summary>
     private IEnumerable<Freighter> CaptureFactionFreighters(FactionPlanningDomain planning, PrincipalId faction) =>
-        planning.Delegations(faction).Where(delegation => CanControlFactionFreighter?.Invoke(delegation) == true)
+        planning.Delegations(faction).Where(CanMatchFactionFreight)
             .Select(delegation => _ships.GetFreighter(delegation.Ship)).OfType<Freighter>();
 
     /// <summary>Checks that the delegated faction may use both ends of its shipment.</summary>

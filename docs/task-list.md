@@ -20,7 +20,7 @@ source of detailed scope and acceptance criteria.
 | Area | Completed foundation | Remaining ownership |
 | --- | --- | --- |
 | Project scope, content, and accessibility | `TASK-023`, `TASK-043`, `TASK-044`, `TASK-045`, `TASK-048`, `TASK-061`, `TASK-063`, and `TASK-083` completed the content, static-scenario, validation, scope-review, localization, comprehensive accessibility, built-in new-game, and development-preview foundations. `TASK-077` delivered the localized accessible shell. | `TASK-131` owns cross-platform qualification; `TASK-078` through `TASK-080` own audio, and `TASK-081` and `TASK-082` retain deferred motion and photosensitivity design. |
-| NPCs | `TASK-015` established the ship-only NPC boundary. | `TASK-042` designs NPC decision quality and `TASK-053` autonomous work selection; neither introduces person-level state. |
+| NPCs | `TASK-015` established the ship-only NPC boundary. [TASK-053](#task-053) defined autonomous work selection, and [TASK-136](#task-136) delivered freight eligibility and cargo selection. | `TASK-042` owns NPC decision quality. |
 | Dialogue and randomness | `TASK-016` completed dialogue design and `TASK-065` implemented authored definitions, authoritative state, persistence, and Godot presentation. `TASK-125` delivered Contact for observed ships and stations with authored profiles. `TASK-021` and `TASK-066` completed deterministic randomness. | `TASK-017` retains scripted initiation. |
 | Saves and application presentation | `TASK-050` completed the preference design and `TASK-084` implemented its shared device-local store. `TASK-067` added save-envelope display names. `TASK-049` completed the application shell and minimal map design, including public static topology and presentation-only galaxy coordinates. `TASK-077` delivered the desktop save flows, shell, and map. `TASK-132` delivered the player sensor coverage overlay. | `TASK-076` owns nonpublic topology and connector discovery. |
 | One-shot group commands | `TASK-033` completed the authoritative explicit-selection move and current-order cancellation boundary, including the initial formation resolver and Godot selection handoff. | `TASK-086` owns any later persistent group or fleet identity and lifecycle. |
@@ -36,15 +36,7 @@ No task is currently in progress.
 
 ## Near-term work
 
-<a id="task-136"></a>
-
-- [ ] **TASK-136: Implement autonomous ship work selection**
-  - Implement the deterministic selection, authority, contention, retry,
-    save, and explanation contracts defined by [TASK-053](#task-053).
-  - Use shared order admission, the existing freight wave, and approved
-    NPC state views. Integrate faction direction with [TASK-026](#task-026)
-    and keep the selection policy compatible with competence in `TASK-042`.
-  - Context: [Ship work selection](systems/autonomous-ship-work-selection.md#ship-work-selection) · [Scenario validation](validation/planning-policy-scenarios.md)
+No task is currently queued.
 
 ## Future parking lot
 
@@ -751,8 +743,8 @@ the project-level **Near-term work** section above.
     bounded revisions, and persistent request and dispute state.
   - Connected freight and production decisions to authoritative owner admission,
     including shared capacity, recovery, and emergency release.
-  - Published delegated ship direction. [TASK-136](#task-136) retains general
-    autonomous work selection and its integration with faction direction.
+  - Published delegated ship direction, which [TASK-136](#task-136) uses
+    for freight eligibility and cargo selection.
   - Context: [Planning design](systems/autonomous-ship-work-selection.md) · [Scenario validation](validation/planning-policy-scenarios.md)
 
 <a id="task-053"></a>
@@ -760,8 +752,21 @@ the project-level **Near-term work** section above.
 - [x] **TASK-053: Define autonomous ship work selection**
   - Defined faction direction, independent ship goals, eligibility, ranking,
     admission, contention, interruption, and persistence. [TASK-136](#task-136)
-    retains runtime implementation and integration with [TASK-026](#task-026).
+    implemented the initial runtime with [TASK-026](#task-026) direction.
   - Context: [Autonomous ship work selection](systems/autonomous-ship-work-selection.md) · [Scenario validation](validation/planning-policy-scenarios.md)
+
+<a id="task-136"></a>
+
+- [x] **TASK-136: Implement autonomous ship work selection**
+  - Applied active-controller and faction direction checks to fresh freight
+    matches. Existing trips use the transport owner's lifecycle.
+  - Delivered opt-in cargo selection with bounded scoring, stable shared order
+    admission, event-driven retry, and checkpointed search continuation.
+    Owned ship detail exposes the decision reason and commitment.
+  - `TASK-042` retains competence policy. Mining (`TASK-054`), public contracts
+    (`TASK-055`), repair (`TASK-058`), and patrol (`TASK-046` and `TASK-103`)
+    remain with their gameplay owners.
+  - Context: [Ship work selection](systems/autonomous-ship-work-selection.md#ship-work-selection) · [Scenario validation](validation/planning-policy-scenarios.md)
 
 <a id="task-134"></a>
 

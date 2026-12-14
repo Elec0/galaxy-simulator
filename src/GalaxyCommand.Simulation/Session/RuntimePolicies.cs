@@ -231,7 +231,7 @@ internal static class RuntimePolicyManifest
             policy.InitialOrderPolicy,
             Array.AsReadOnly(policy.AllowedDesigns.Keys.OrderBy(id => id.Value).ToArray()));
 
-    /// <summary>Captures exact operational capabilities independently of producers, preserving explicit construction absence.</summary>
+    /// <summary>Captures operational capabilities independently of producers, preserving the legacy shape for ships without autonomous cargo collection.</summary>
     internal static ShipDesignPolicyCheckpoint CaptureShipDesign(ShipDesign design) => new(
         design.Id,
         design.Name,
@@ -255,7 +255,10 @@ internal static class RuntimePolicyManifest
         design.PickupRangeUnits,
         design.StationConstructionCapability is { } construction
             ? new StationConstructionCapabilityCheckpoint(construction.RangeUnits, construction.Throughput.UnitsPerSecond)
-            : null);
+            : null)
+    {
+        AutonomousCargoCollection = design.AutonomousCargoCollection ? true : null,
+    };
 
     /// <summary>
     /// Resolves the closed travel-time vocabulary without using runtime type names.
@@ -483,7 +486,8 @@ internal static class RuntimePolicyManifest
                 maneuverCapability!,
                 design.SensorRadiusUnits!.Value,
                 design.PickupRangeUnits!.Value,
-                construction));
+                autonomousCargoCollection: design.AutonomousCargoCollection == true,
+                stationConstructionCapability: construction));
         }
 
         designs.Sort((left, right) => left.Id.Value.CompareTo(right.Id.Value));

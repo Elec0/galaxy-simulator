@@ -4,10 +4,27 @@ internal sealed partial class ActorOrderRuntimeCoordinator
 {
     private EventKey? _economicWake;
 
-    /// <summary>Only changes to retained economic queue or availability need an idle Decision wake.</summary>
-    private static bool CommandNeedsEconomicWake(GameplayCommand command) => command is
+    /// <summary>Queues an idle Decision boundary when a command can change retained economic work or free an autonomous freighter.</summary>
+    private bool CommandNeedsEconomicWake(GameplayCommand command) => command switch
+    {
         EnqueueStationShipCommand or SetStationModuleEnabledCommand
-        or ControlStationProjectCommand { Action: StationProjectAction.Cancel };
+            or ControlStationProjectCommand { Action: StationProjectAction.Cancel } => true,
+        EndScriptedOverrideCommand end => CanWakeFreightMatching(end.ShipId, afterOverride: true),
+        CancelShipOrderCommand cancel => CanWakeFreightMatching(cancel.ShipId) && _orders.IsActive(cancel.ShipId, cancel.OrderId),
+        CancelShipGroupCommand group => group.ShipIds.Any(ship => CanWakeFreightMatching(ship) && _orders.HasActive(ship)),
+        _ => false,
+    };
+
+    /// <summary>Checks whether an availability change could free a freighter under the resulting controller.</summary>
+    private bool CanWakeFreightMatching(ShipId ship, bool afterOverride = false) =>
+        _economy?.HasUnassignedFreighter(ship) == true
+        && _control.Contains(ship)
+        && (afterOverride ? _control.Capture(ship).BaseController : _control.Capture(ship).ActiveController).Kind
+            == ActorControllerKind.Autonomous;
+
+    /// <summary>Only a current inbound order's removal can free the ship for freight.</summary>
+    private bool TargetRemovalCanWakeFreight(IEnumerable<TargetedShipOrder> inbound) =>
+        inbound.Any(target => target.WasCurrentActive && CanWakeFreightMatching(target.ShipId));
 
     /// <summary>Reports exact new agenda demand without allocating, including reuse of an already admitted wake.</summary>
     private int EconomicWakeCreationCapacity()

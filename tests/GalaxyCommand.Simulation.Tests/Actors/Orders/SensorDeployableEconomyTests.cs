@@ -8,6 +8,8 @@ public sealed class SensorDeployableEconomyTests
     [Fact]
     public void EconomicCargoLoadInvalidatesAnAcceptedPickupAtItsOwningBoundary()
     {
+        var freighter = new ActorController(ActorControllerKind.Autonomous, new CommandSourceId("freighter"));
+        var freightSource = new CommandSource(CommandSourceKind.Autonomous, freighter.Id);
         var sensor = new SensorDeployableDefinition(QualifiedContentKey.Create("test", "sensor-deployable", "satellite"),
             "Satellite", new Quantity(1), 2500, 30_000);
         var actorDesign = new ShipDesign(new ConstructionDesignId(1), "Actor", new ConstructionRecipe([], new Work(1)),
@@ -30,7 +32,7 @@ public sealed class SensorDeployableEconomyTests
             [new InitialShipSetup(new EntityId(1), new ShipId(1), new InventoryId(1), GameSessionTestFixture.Principal, actorDesign,
                 GameSessionTestFixture.Position(0, 0), GameSessionTestFixture.PlayerController, cargo: [sensor.Physical]),
                 new InitialShipSetup(new EntityId(2), new ShipId(2), new InventoryId(2), GameSessionTestFixture.Principal, actorDesign,
-                    GameSessionTestFixture.Position(15_000, 0), GameSessionTestFixture.PlayerController,
+                    GameSessionTestFixture.Position(15_000, 0), freighter,
                     cargo: [sensor.Physical, sensor.Physical, sensor.Physical])], new ConnectorTopology([], []),
             [new ShipMaterializationPolicy(new FacilityId(2), GameSessionTestFixture.Principal, GameSessionTestFixture.Position(0, 0),
                 GameSessionTestFixture.PlayerController, InitialShipOrderPolicy.NoInitialOrder, [factoryDesign])],
@@ -38,9 +40,10 @@ public sealed class SensorDeployableEconomyTests
         using var session = new GameSession(setup, new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(1)));
         session.SubmitCommand(GameSessionTestFixture.Player, new DeploySensorCommand(new ShipId(1), new ItemInstanceId(1),
             GameSessionTestFixture.Position(0, 0), OrderPlacement.ReplaceAll));
-        session.AdvanceTo(SimulationTime.Zero);
+        // Commit freight before adding the pickup so assignment never displaces an active ship order.
+        session.AdvanceTo(new SimulationTime(1_000));
         EntityId target = Assert.Single(session.CaptureSnapshot().DeployedSensors).EntityId;
-        Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(GameSessionTestFixture.Player,
+        Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(freightSource,
             new PickupSensorCommand(new ShipId(2), target, OrderPlacement.ReplaceAll)).Result.Status);
 
         session.AdvanceTo(new SimulationTime(2200));

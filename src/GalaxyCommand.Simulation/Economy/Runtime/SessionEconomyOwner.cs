@@ -602,11 +602,16 @@ internal sealed partial class SessionEconomyOwner
             PlanningRecipes = _planningRecipes,
         });
 
-    internal void BindPlanningController(Func<FactionPlanningDelegation, bool> canControl) =>
-        Runtime.BindPlanningController(canControl);
+    internal void BindFreightEligibility(Func<ShipId, bool> canStart, Func<FactionPlanningDelegation, bool> canControl) =>
+        Runtime.BindFreightEligibility(canStart, canControl);
 
     internal void BindPlanningDirectionAuthority(Func<ShipId, PlanningDirectionAuthority?> captureAuthority) =>
         Runtime.BindPlanningDirectionAuthority(captureAuthority);
+
+    internal bool HasUnassignedFreighter(ShipId ship) =>
+        _ships.GetFreighter(ship) is { ActiveJobId: null };
+
+    internal bool HasActiveFreight(ShipId ship) => _ships.GetFreighter(ship)?.ActiveJobId is not null;
 
     private static SortedDictionary<FacilityId, TValue> NewDictionary<TValue>() =>
         new(EntityIdComparer<FacilityId>.Instance);

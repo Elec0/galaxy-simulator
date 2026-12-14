@@ -54,9 +54,14 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     {
         MoveOrderEvaluation evaluation = EvaluateMove(source, new MoveShipCommand(ship, new NavigationDestination.Position(action.LastObservedPosition), placement));
         if (evaluation.Rejection is { } rejected) return new(rejected);
+        return CommitCargoAction(evaluation.Proposal!, action);
+    }
+
+    private GameplayCommandHandlingResult CommitCargoAction(MoveOrderProposal proposal, ShipActionIntent.Cargo action)
+    {
         var transitions = new List<ShipOrderTransition>();
         var facts = new List<GameFactProposal>();
-        CommitMove(evaluation.Proposal! with { Action = action }, transitions, facts);
+        CommitMove(proposal with { Action = action }, transitions, facts);
         AddOrderTransitionProposals(transitions, facts);
         return new(CommandResult.Accepted(), facts);
     }

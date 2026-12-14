@@ -71,7 +71,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                     _control.Capture(ship.ShipId),
                     _orders.CaptureCurrent(ship.ShipId),
                     _orders.CaptureQueue(ship.ShipId),
-                    _orders.CaptureSuspended(ship.ShipId));
+                    _orders.CaptureSuspended(ship.ShipId)) { AutonomousCargoWork = CaptureAutonomousCargoWork(ship.ShipId) };
         }))) { DeployedSensors = _lifecycle.CaptureDeployedSensors(), Stations = _stations?.Capture() ?? [] };
     }
 
@@ -109,6 +109,14 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                     $"Gameplay command '{envelope.Command.Kind}' is not supported yet.")),
         };
         if (needsEconomicWake && result.Result.Status == CommandResultStatus.Accepted) RequestEconomicReevaluation();
+        if (envelope.Command is BeginScriptedOverrideCommand or EndScriptedOverrideCommand or MoveShipCommand or MoveShipGroupCommand
+            && result.Result.Status == CommandResultStatus.Accepted) NotifyAutonomousCargoChanged();
+        return CompleteOrderCommand(result);
+    }
+
+    /// <summary>Synchronizes order-owned interests after any shared order admission, including autonomous cargo.</summary>
+    private GameplayCommandHandlingResult CompleteOrderCommand(GameplayCommandHandlingResult result)
+    {
         foreach (ShipId ship in result.FactProposals.Select(proposal => proposal.Fact).OfType<ShipOrderTransitionFact>()
             .Select(fact => fact.ShipId).Distinct().OrderBy(ship => ship.Value))
         {
@@ -155,6 +163,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         // participant before any economy, agenda, order, or lifecycle commit.
         if (_movement.GetState(removal.ShipId) is ShipSpatialState.InteractionControlled ||
             removal.InboundOrders.Any(targeted => _movement.GetState(targeted.ShipId) is ShipSpatialState.InteractionControlled))
+            return new EntityRemovalResult.Rejected(request, EntityRemovalRejectionReason.OwnerConflict);
+        bool needsEconomicWake = TargetRemovalCanWakeFreight(removal.InboundOrders);
+        if (needsEconomicWake && !CanRequestEconomicReevaluation())
             return new EntityRemovalResult.Rejected(request, EntityRemovalRejectionReason.OwnerConflict);
 
         EntityRemovalResult.Rejected? cancellationRejection =
@@ -232,6 +243,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }
 
         EntityRemovalResult result = _lifecycle.ApplyRemoval(removal, CurrentTime);
+        if (needsEconomicWake) RequestEconomicReevaluation();
         ReleaseRemovedStationTarget(removal.ShipId);
         _stations?.ReleaseRemovedBuilder(removal.ShipId, CurrentTime);
         foreach (ShipId shipId in removal.InboundOrders

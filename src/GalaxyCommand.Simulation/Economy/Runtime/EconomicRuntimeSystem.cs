@@ -69,8 +69,11 @@ public sealed class EconomicRuntimeSystem
         TransportTiming transportTiming) =>
         _coordinator.Reconcile(now, transportTiming);
 
-    internal void BindPlanningController(Func<FactionPlanningDelegation, bool> canControl) =>
+    internal void BindFreightEligibility(Func<ShipId, bool> canStart, Func<FactionPlanningDelegation, bool> canControl)
+    {
+        _coordinator.CanStartAutonomousFreight = canStart;
         _coordinator.CanControlFactionFreighter = canControl;
+    }
 
     internal void BindPlanningDirectionAuthority(Func<ShipId, PlanningDirectionAuthority?> captureAuthority) =>
         _coordinator.CaptureFactionDirectionAuthority = captureAuthority;

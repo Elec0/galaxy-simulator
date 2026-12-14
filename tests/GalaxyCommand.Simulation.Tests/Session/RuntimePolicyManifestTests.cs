@@ -23,17 +23,63 @@ public sealed class RuntimePolicyManifestTests
         Assert.False(RuntimePolicyManifest.Resolve(invalid, Topology(), [Principal]).IsSuccess);
     }
 
-    [Fact]
-    public void CaptureRejectsConflictingMeaningsForOneRetainedDesignId()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CaptureRejectsConflictingMeaningsForOneRetainedDesignId(bool changeCargoPolicy)
     {
         ShipDesign original = GameSessionTestFixture.Design;
         var conflicting = new ShipDesign(original.Id, original.Name, original.Recipe,
-            original.CargoCapacity, original.ManeuverCapability, original.SensorRadiusUnits + 1, original.PickupRangeUnits);
+            original.CargoCapacity, original.ManeuverCapability,
+            changeCargoPolicy ? original.SensorRadiusUnits : original.SensorRadiusUnits + 1, original.PickupRangeUnits,
+            autonomousCargoCollection: changeCargoPolicy);
         CheckpointResult<RuntimePolicyManifestCheckpoint> result = RuntimePolicyManifest.Capture(Topology(),
             new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(1)), [], 64,
             [original, conflicting]);
         Assert.False(result.IsSuccess);
         Assert.Equal("$.checkpoint.runtimePolicies.shipDefinitions", result.Failure!.Path);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CargoCollectionOptInSurvivesManifestEncodingAndLegacyOmission(bool enabled)
+    {
+        ShipDesign original = GameSessionTestFixture.Design;
+        var ship = new ShipDesign(original.Id, original.Name, original.Recipe,
+            original.CargoCapacity, original.ManeuverCapability, original.SensorRadiusUnits, original.PickupRangeUnits,
+            autonomousCargoCollection: enabled);
+        WorldTopology topology = Topology();
+        RuntimePolicyManifestCheckpoint manifest = Assert.IsType<RuntimePolicyManifestCheckpoint>(RuntimePolicyManifest.Capture(
+            topology, new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(1)), [], 64, [ship]).Value);
+        var codec = new CheckpointValueCodec();
+        CheckpointJsonContracts.Register(codec);
+
+        var json = codec.Encode(manifest);
+        Assert.Equal(enabled, json.GetProperty("shipDefinitions")[0].TryGetProperty("autonomousCargoCollection", out _));
+        RuntimePolicyManifestCheckpoint decoded = codec.Decode<RuntimePolicyManifestCheckpoint>(json);
+        ResolvedRuntimePolicies restored = Assert.IsType<ResolvedRuntimePolicies>(RuntimePolicyManifest.Resolve(decoded, topology, [Principal]).Value);
+
+        Assert.Equal(enabled, Assert.Single(restored.ShipDefinitions).AutonomousCargoCollection);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmbeddedProviderShipDesignRestoresCargoCollectionOptIn(bool enabled)
+    {
+        ShipDesign original = GameSessionTestFixture.Design;
+        var ship = new ShipDesign(original.Id, original.Name, original.Recipe,
+            original.CargoCapacity, original.ManeuverCapability, original.SensorRadiusUnits, original.PickupRangeUnits,
+            autonomousCargoCollection: enabled);
+        var codec = new CheckpointValueCodec();
+        CheckpointJsonContracts.Register(codec);
+
+        var json = codec.Encode(ship);
+        ShipDesign restored = codec.Decode<ShipDesign>(json);
+
+        Assert.Equal(enabled, json.TryGetProperty("autonomousCargoCollection", out _));
+        Assert.Equal(enabled, restored.AutonomousCargoCollection);
     }
 
     [Fact]

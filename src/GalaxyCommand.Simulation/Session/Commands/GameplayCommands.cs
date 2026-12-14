@@ -322,7 +322,11 @@ public sealed class GameplayCommandProcessor
     public GameplayCommandRecord Submit(
         SimulationTime submittedAt,
         CommandSource source,
-        GameplayCommand command)
+        GameplayCommand command) => SubmitPrepared(submittedAt, source, command, _handler.Handle);
+
+    /// <summary>Allocates and publishes one command after a domain has prepared its shared admission path.</summary>
+    internal GameplayCommandRecord SubmitPrepared(SimulationTime submittedAt, CommandSource source,
+        GameplayCommand command, Func<GameplayCommandEnvelope, GameplayCommandHandlingResult> commit)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(command);
@@ -343,7 +347,7 @@ public sealed class GameplayCommandProcessor
             submittedAt,
             source,
             command);
-        GameplayCommandHandlingResult handling = _handler.Handle(envelope)
+        GameplayCommandHandlingResult handling = commit(envelope)
             ?? throw new InvalidOperationException("Command handler returned no result.");
         CommandResult result = handling.Result;
         GameFact outcome = result.Status switch

@@ -9,7 +9,7 @@ public sealed class ShipDesign : ConstructionDesign
     /// <summary>
     /// Creates a constructible ship definition with explicit cargo and
     /// maneuver capability, sensor radius, and independent pickup range in meters.
-    /// Zero ranges cover only the ship's exact local position; no default is inferred.
+    /// Zero ranges cover only the ship's exact local position.
     /// </summary>
     public ShipDesign(
         ConstructionDesignId id,
@@ -20,6 +20,22 @@ public sealed class ShipDesign : ConstructionDesign
         ulong sensorRadiusUnits,
         ulong pickupRangeUnits,
         StationConstructionCapability? stationConstructionCapability = null)
+        : this(id, name, recipe, cargoCapacity, maneuverCapability, sensorRadiusUnits,
+            pickupRangeUnits, false, stationConstructionCapability)
+    {
+    }
+
+    /// <summary>Creates a ship definition with an explicit policy for autonomous salvage selection.</summary>
+    public ShipDesign(
+        ConstructionDesignId id,
+        string name,
+        ConstructionRecipe recipe,
+        Quantity cargoCapacity,
+        ShipManeuverCapability maneuverCapability,
+        ulong sensorRadiusUnits,
+        ulong pickupRangeUnits,
+        bool autonomousCargoCollection,
+        StationConstructionCapability? stationConstructionCapability = null)
         : base(id, name, recipe)
     {
         ArgumentNullException.ThrowIfNull(maneuverCapability);
@@ -28,6 +44,7 @@ public sealed class ShipDesign : ConstructionDesign
         SensorRadiusUnits = sensorRadiusUnits;
         PickupRangeUnits = pickupRangeUnits;
         StationConstructionCapability = stationConstructionCapability;
+        AutonomousCargoCollectionPolicy = autonomousCargoCollection ? true : null;
     }
 
     public Quantity CargoCapacity { get; }
@@ -39,6 +56,11 @@ public sealed class ShipDesign : ConstructionDesign
     public ulong PickupRangeUnits { get; }
 
     public StationConstructionCapability? StationConstructionCapability { get; }
+
+    public bool AutonomousCargoCollection => AutonomousCargoCollectionPolicy == true;
+
+    // An absent opt-in preserves the shape of earlier station-provider checkpoints.
+    internal bool? AutonomousCargoCollectionPolicy { get; init; }
 }
 
 public sealed record Ship(

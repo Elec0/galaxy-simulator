@@ -286,33 +286,8 @@ public sealed class GameSessionEconomySetupTests
     [Fact]
     public void RemovingInFlightFreighterReleasesTransportAndLeavesStaleEventHarmless()
     {
-        MaterialId material = new(1);
-        var design = new ShipDesign(
-            new ConstructionDesignId(2),
-            "Transport Test Ship",
-            new ConstructionRecipe(
-                [new KeyValuePair<MaterialId, Quantity>(material, new Quantity(1))],
-                new Work(1)),
-            new Quantity(10),
-            GameSessionTestFixture.ManeuverCapability, sensorRadiusUnits: 10_000, pickupRangeUnits: 5_000);
-        var setup = new GameSessionSetup(
-            [new StarSystem(GameSessionTestFixture.System, "Test System")],
-            [CreateInitialShip()],
-            new ConnectorTopology([], []),
-            [new ShipMaterializationPolicy(
-                new FacilityId(2),
-                GameSessionTestFixture.Principal,
-                GameSessionTestFixture.Position(0, 0),
-                GameSessionTestFixture.PlayerController,
-                InitialShipOrderPolicy.NoInitialOrder,
-                [design])],
-            CreateTransportEconomySeed(material, design),
-            GameSessionTestFixture.Relationships,
-            GameSessionTestFixture.RootSeed,
-            factRetentionCapacity: 16, playerCommandSource: GameSessionTestFixture.Player);
-        var session = new GameSession(
-            setup,
-            new DirectLocalNavigationPlanner(new GameSessionTestFixture.FixedTravelTimeEstimator()));
+        var controller = new ActorController(ActorControllerKind.Autonomous, new CommandSourceId("freighter"));
+        GameSession session = CreateTransportSession(controller);
 
         session.AdvanceTo(new SimulationTime(1_000));
 
@@ -331,14 +306,124 @@ public sealed class GameSessionEconomySetupTests
             record => record.Disposition == ScheduledEventDisposition.IgnoredStaleGeneration);
     }
 
-    private static InitialShipSetup CreateInitialShip() => new(
+    [Fact]
+    public void FreshFreightDoesNotAssignAPlayerControlledFreighter()
+    {
+        GameSession session = CreateTransportSession(GameSessionTestFixture.PlayerController);
+
+        session.AdvanceTo(new SimulationTime(1_100));
+
+        Assert.DoesNotContain(session.EventRecords,
+            record => record.Kind is GameEventKind.Economic { Event: EconomicEvent.Transport });
+    }
+
+    [Fact]
+    public void FreshFreightWaitsForTheFreighterToFinishItsActiveOrder()
+    {
+        var controller = new ActorController(ActorControllerKind.Autonomous, new CommandSourceId("freighter"));
+        GameSession session = CreateTransportSession(controller);
+        session.AdvanceTo(new SimulationTime(950));
+        var source = new CommandSource(CommandSourceKind.Autonomous, controller.Id);
+        GameplayCommandRecord move = session.SubmitCommand(source, new MoveShipCommand(
+            GameSessionTestFixture.Ship, new NavigationDestination.Position(GameSessionTestFixture.Position(100, 0)),
+            OrderPlacement.ReplaceAll));
+        Assert.Equal(CommandResultStatus.Accepted, move.Result.Status);
+
+        session.AdvanceTo(new SimulationTime(1_100));
+
+        Assert.DoesNotContain(session.EventRecords,
+            record => record.Kind is GameEventKind.Economic { Event: EconomicEvent.Transport });
+
+        GameSessionTestFixture.AdvanceUntilOrderTerminal(session);
+        session.AdvanceTo(session.CurrentTime.Add(new SimulationDuration(100)));
+
+        Assert.Contains(session.EventRecords,
+            record => record.Kind is GameEventKind.Economic { Event: EconomicEvent.Transport });
+    }
+
+    [Fact]
+    public void EndingAnOverrideWakesIdleFreightMatching()
+    {
+        var controller = new ActorController(ActorControllerKind.Autonomous, new CommandSourceId("freighter"));
+        GameSession session = CreateTransportSession(controller);
+        var script = new CommandSource(CommandSourceKind.Script, new CommandSourceId("freighter-override"));
+        Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(script, new BeginScriptedOverrideCommand(
+            GameSessionTestFixture.Ship, new ActorOverrideReasonId("test"), default)).Result.Status);
+        session.AdvanceTo(new SimulationTime(1_100));
+        Assert.DoesNotContain(session.EventRecords,
+            record => record.Kind is GameEventKind.Economic { Event: EconomicEvent.Transport });
+
+        Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(script, new EndScriptedOverrideCommand(
+            GameSessionTestFixture.Ship, ScriptedOverrideReleasePolicy.CancelOutstanding, new(1))).Result.Status);
+        session.AdvanceTo(new SimulationTime(1_200));
+
+        Assert.Contains(session.EventRecords,
+            record => record.Kind is GameEventKind.Economic { Event: EconomicEvent.Transport });
+    }
+
+    [Fact]
+    public void ReleasingControlledMotionWakesIdleFreightMatching()
+    {
+        var controller = new ActorController(ActorControllerKind.Autonomous, new CommandSourceId("freighter"));
+        GameSession session = CreateTransportSession(controller);
+        ShipId ship = GameSessionTestFixture.Ship;
+        var owner = new InteractionMotionOwner("test-freight", 1);
+        session.RegisterSpatialInteractionDomain(owner.DomainKind);
+        var start = new ShipKinematicState(GameSessionTestFixture.Position(0, 0), default, default);
+        var hold = new AnalyticManeuverSegment(SimulationTime.Zero, new SimulationTime(1_100), start, default, default);
+        SpatialRevision before = session.CaptureSpatialInteractionView().Get(ship)!.Revision;
+        Assert.True(session.TryHandoffInteractionMotions([new(ship, hold, before)], owner));
+        session.AdvanceTo(new SimulationTime(1_100));
+        Assert.DoesNotContain(session.EventRecords,
+            record => record.Kind is GameEventKind.Economic { Event: EconomicEvent.Transport });
+
+        SpatialRevision during = session.CaptureSpatialInteractionView().Get(ship)!.Revision;
+        Assert.True(session.TryReleaseInteractionMotions([new(ship, during)], owner, out _));
+        session.AdvanceTo(new SimulationTime(1_200));
+
+        Assert.Contains(session.EventRecords,
+            record => record.Kind is GameEventKind.Economic { Event: EconomicEvent.Transport });
+    }
+
+    private static GameSession CreateTransportSession(ActorController controller)
+    {
+        MaterialId material = new(1);
+        var design = new ShipDesign(
+            new ConstructionDesignId(2),
+            "Transport Test Ship",
+            new ConstructionRecipe(
+                [new KeyValuePair<MaterialId, Quantity>(material, new Quantity(1))],
+                new Work(1)),
+            new Quantity(10),
+            GameSessionTestFixture.ManeuverCapability, sensorRadiusUnits: 10_000, pickupRangeUnits: 5_000);
+        var setup = new GameSessionSetup(
+            [new StarSystem(GameSessionTestFixture.System, "Test System")],
+            [CreateInitialShip(controller)],
+            new ConnectorTopology([], []),
+            [new ShipMaterializationPolicy(
+                new FacilityId(2),
+                GameSessionTestFixture.Principal,
+                GameSessionTestFixture.Position(0, 0),
+                GameSessionTestFixture.PlayerController,
+                InitialShipOrderPolicy.NoInitialOrder,
+                [design])],
+            CreateTransportEconomySeed(material, design),
+            GameSessionTestFixture.Relationships,
+            GameSessionTestFixture.RootSeed,
+            factRetentionCapacity: 16, playerCommandSource: GameSessionTestFixture.Player);
+        return new GameSession(
+            setup,
+            new DirectLocalNavigationPlanner(new GameSessionTestFixture.FixedTravelTimeEstimator()));
+    }
+
+    private static InitialShipSetup CreateInitialShip(ActorController? controller = null) => new(
         GameSessionTestFixture.Entity,
         GameSessionTestFixture.Ship,
         GameSessionTestFixture.CargoInventory,
         GameSessionTestFixture.Principal,
         GameSessionTestFixture.Design,
         GameSessionTestFixture.Position(0, 0),
-        GameSessionTestFixture.PlayerController);
+        controller ?? GameSessionTestFixture.PlayerController);
 
     private static ShipMaterializationPolicy CreateMaterializationPolicy() =>
         CreateMaterializationPolicy(new FacilityId(1), 0);

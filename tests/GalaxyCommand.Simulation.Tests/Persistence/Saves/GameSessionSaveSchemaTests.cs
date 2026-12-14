@@ -197,6 +197,58 @@ public sealed class GameSessionSaveSchemaTests
         Assert.Equal(path, Restore(root, original).Failure!.Path);
     }
 
+    [Fact]
+    public void SaveWithoutAutonomousCargoSelectionRestoresExistingShips()
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original);
+        root["checkpoint"]!.AsObject().Remove("autonomousCargoSelection");
+
+        CheckpointResult<GameSession> result = Restore(root, original);
+
+        Assert.True(result.IsSuccess, result.Failure?.Path + ": " + result.Failure?.Message);
+        result.Value!.Dispose();
+    }
+
+    [Fact]
+    public void AutonomousCargoWakeRequiresAnExactAgendaEnvelope()
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original);
+        root["checkpoint"]!["autonomousCargoSelection"] = JsonNode.Parse("""
+            {
+              "ships": [],
+              "wake": { "timestamp": "1", "phase": "decision", "creationSequence": "0" }
+            }
+            """);
+
+        CheckpointResult<GameSession> result = Restore(root, original);
+
+        Assert.Equal(CheckpointFailureKind.InvalidCheckpoint, result.Failure?.Kind);
+        Assert.Equal("$.checkpoint.autonomousCargoSelection.wake", result.Failure?.Path);
+    }
+
+    [Fact]
+    public void AutonomousCargoCursorWithoutAReachableDecisionIsRejected()
+    {
+        using GameSession original = Create();
+        JsonObject root = Root(original);
+        root["checkpoint"]!["autonomousCargoSelection"] = JsonNode.Parse("""
+            {
+              "ships": [
+                { "ship": "1", "offset": 4, "continueAt": "1", "commitment": null,
+                  "reason": "searching", "sourceRevision": "1" }
+              ],
+              "wake": null
+            }
+            """);
+
+        CheckpointResult<GameSession> result = Restore(root, original);
+
+        Assert.Equal(CheckpointFailureKind.InvalidCheckpoint, result.Failure?.Kind);
+        Assert.Equal("$.checkpoint.autonomousCargoSelection.ships[0].continueAt", result.Failure?.Path);
+    }
+
     [Theory]
     [InlineData("checkpoint")]
     [InlineData("compatibility")]

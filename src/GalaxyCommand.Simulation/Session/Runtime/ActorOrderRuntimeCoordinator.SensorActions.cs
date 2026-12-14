@@ -21,10 +21,14 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         IReadOnlyList<TargetedShipOrder> inbound = _orders.PrepareTargetRemoval(request.EntityId, default);
         if (inbound.Any(targeted => _movement.GetState(targeted.ShipId) is ShipSpatialState.InteractionControlled))
             return new EntityRemovalResult.Rejected(request, EntityRemovalRejectionReason.OwnerConflict);
+        bool needsEconomicWake = TargetRemovalCanWakeFreight(inbound);
+        if (needsEconomicWake && !CanRequestEconomicReevaluation())
+            return new EntityRemovalResult.Rejected(request, EntityRemovalRejectionReason.OwnerConflict);
         try
         {
             EntityRemovalResult result = _lifecycle.RemoveSensor(request, CurrentTime);
             if (result is not EntityRemovalResult.SensorRemoved removed) return result;
+            if (needsEconomicWake) RequestEconomicReevaluation();
             var transitions = new List<ShipOrderTransition>();
             var facts = new List<GameFactProposal>();
             InvalidateSensorTargetOrders(inbound, transitions, facts);

@@ -19,6 +19,7 @@ public abstract record GameEventKind
     public sealed record CargoCollectionCompletion(ShipId ShipId, ShipOrderId OrderId) : GameEventKind;
     public sealed record CargoCollectionRangeExit(ShipId ShipId, ShipOrderId OrderId) : GameEventKind;
     public sealed record CargoCollectionReevaluation(int ActorCount) : GameEventKind;
+    public sealed record AutonomousCargoSelection : GameEventKind;
     public sealed record StationWork(StationId Station, StationProjectId Project) : GameEventKind;
 }
 
@@ -49,6 +50,7 @@ internal abstract record GameEvent
     internal sealed record CargoCollectionCompletion(ShipId ShipId, ShipOrderId OrderId, EventGeneration AttemptGeneration) : GameEvent;
     internal sealed record CargoCollectionRangeExit(ShipId ShipId, ShipOrderId OrderId, EventGeneration AttemptGeneration) : GameEvent;
     internal sealed record CargoCollectionReevaluation(IReadOnlyList<CargoCollectionWake> Work) : GameEvent;
+    internal sealed record AutonomousCargoSelection : GameEvent;
     internal sealed record StationWork(StationId Station, StationProjectId Project) : GameEvent;
 }
 

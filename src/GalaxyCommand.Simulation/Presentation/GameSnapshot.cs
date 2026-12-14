@@ -33,6 +33,9 @@ public sealed record TransitConnectionSnapshot(
     ConnectorEndpointId DestinationEndpointId,
     SimulationDuration Duration);
 
+/// <summary>Current cargo selection status for the owned ship, with its live commitment or blocking issuer when available.</summary>
+public sealed record AutonomousCargoWorkView(AutonomousCargoWaitReason Reason, ShipOrderId? Commitment, PrincipalId? DirectionIssuer);
+
 public sealed record GameShipSnapshot(
     EntityId EntityId,
     ShipId Id,
@@ -49,6 +52,8 @@ public sealed record GameShipSnapshot(
     IReadOnlyList<ShipOrderSnapshot> QueuedOrders,
     IReadOnlyList<ShipOrderSnapshot> SuspendedOrders)
 {
+    public AutonomousCargoWorkView? AutonomousCargoWork { get; init; }
+
     public GameShipSnapshot(
         EntityId entityId,
         ShipId id,

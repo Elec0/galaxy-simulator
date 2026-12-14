@@ -50,6 +50,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         _random = new DeterministicRandomOwner(setup.RandomRootSeed);
         _runtime.InitializeCargoAuthority(_random);
         _commands = new GameplayCommandProcessor(this, _facts);
+        _runtime.BindAutonomousCargoCommands(_commands);
         _spatialInteractions.AttachMutationGuard(EnsureHealthy);
         _runtime.AttachSpatialInteractions(_spatialInteractions, this);
         CommitDeployableObservations();
@@ -97,6 +98,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         }
 
         _commands = commands.Value!;
+        _runtime.BindAutonomousCargoCommands(_commands);
         _spatialInteractions.AttachMutationGuard(EnsureHealthy);
         _runtime.AttachSpatialInteractions(_spatialInteractions, this);
     }
@@ -339,7 +341,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
             new PlayerObservationCheckpoint(3, value.Relationships.PlayerPrincipalId, _playerCommandSource,
                 Array.AsReadOnly(_deployableObservations.Values.OrderBy(item => item.View.EntityId.Value).ToArray()),
                 Array.AsReadOnly(_stationObservations.Values.OrderBy(item => item.View.EntityId.Value).ToArray())), value.Cargo, value.CargoCollectionAttempts, value.CargoCollectionTargets, value.Stations, value.StationTargetContinuation, _dialogue.CaptureCheckpoint())
-            { AuthoredContent = _authoredSaveContent };
+            { AuthoredContent = _authoredSaveContent, AutonomousCargoSelection = value.AutonomousCargoSelection };
         return CheckpointResult<GameSessionCheckpoint>.Success(checkpoint);
     }
 
@@ -472,7 +474,8 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
             checkpoint.Lifecycle,
             checkpoint.Relationships,
             checkpoint.Economy,
-            checkpoint.InventoryCommit, checkpoint.Cargo, checkpoint.CargoCollectionAttempts, checkpoint.CargoCollectionTargets, checkpoint.Stations, checkpoint.StationTargetContinuation);
+            checkpoint.InventoryCommit, checkpoint.Cargo, checkpoint.CargoCollectionAttempts, checkpoint.CargoCollectionTargets,
+            checkpoint.Stations, checkpoint.StationTargetContinuation, checkpoint.AutonomousCargoSelection);
         CheckpointResult<ActorOrderRuntimeCoordinator> runtime = definitions is null
             ? ActorOrderRuntimeCoordinator.RestoreCheckpoint(
                 runtimeCheckpoint,

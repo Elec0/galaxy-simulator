@@ -6,6 +6,87 @@ namespace GalaxyCommand.Simulation.Tests;
 public sealed class CargoCollectionOrderTests
 {
     private static readonly PhysicalDefinition Item = new(QualifiedContentKey.Create("test.cargo", "equipment", "item"), PhysicalHoldingKind.Discrete, new(1));
+    private static readonly PhysicalDefinition Salvage = new(QualifiedContentKey.Create("test.cargo", "equipment", "salvage"), PhysicalHoldingKind.Discrete, new(3));
+
+    [Fact]
+    public void AutonomousCollectorAdmitsLowestTiedObjectThroughTheOrdinaryOrder()
+    {
+        using GameSession session = Create(autonomous: true);
+        EntityId first = session.CaptureVisibleCargo().MinBy(item => item.EntityId.Value)!.EntityId;
+
+        session.AdvanceTo(SimulationTime.Zero);
+
+        GameplayCommandRecord admitted = Assert.Single(session.CommandRecords,
+            record => record.Envelope.Command is CollectCargoObjectCommand);
+        Assert.Equal(CommandResultStatus.Accepted, admitted.Result.Status);
+        Assert.Equal(first, Assert.IsType<CollectCargoObjectCommand>(admitted.Envelope.Command).TargetEntityId);
+        Assert.Equal(CommandSourceKind.Autonomous, admitted.Envelope.Source.Kind);
+        Assert.Equal(ShipOrderReason.CollectingCargo, Ship(session, 2).CurrentOrder!.Reason);
+        Assert.Empty(Cargo(session, 2).DiscreteItems);
+    }
+
+    [Fact]
+    public void WaitingAutonomousCollectorWakesOnCommittedCargoAppearance()
+    {
+        using GameSession session = Create(autonomous: true, ejectOnSetup: false);
+        session.AdvanceTo(new(500));
+        var request = new GamePresentationRequest(new PrincipalId(1), [new ShipId(2)], new ShipId(2), null, 16);
+        Assert.Equal(AutonomousCargoWaitReason.NoVisibleCargo,
+            session.CapturePresentation(request).Selection.FocusedShip!.OwnedDetail!.AutonomousCargoWork!.Reason);
+        Assert.DoesNotContain(session.CommandRecords, record => record.Envelope.Command is CollectCargoObjectCommand);
+
+        EjectFixtureCargo(session, Salvage, 3, false, CollectionFixturePolicy(20_000));
+        session.AdvanceTo(new(500));
+
+        Assert.Equal(new SimulationTime(500), Assert.Single(session.CommandRecords,
+            record => record.Envelope.Command is CollectCargoObjectCommand).Envelope.SubmittedAt);
+        GameShipSnapshot ship = Ship(session, 2);
+        Assert.Equal(new AutonomousCargoWorkView(AutonomousCargoWaitReason.Collecting, ship.CurrentOrder!.Id, null), ship.AutonomousCargoWork);
+    }
+
+    [Fact]
+    public void AutonomousCargoContentionRetriesAfterTheOwnerSettlesTheFirstObject()
+    {
+        using GameSession session = Create(collectors: 2, autonomous: true);
+        session.AdvanceTo(SimulationTime.Zero);
+        CollectCargoObjectCommand[] first = session.CommandRecords.Select(record => record.Envelope.Command)
+            .OfType<CollectCargoObjectCommand>().ToArray();
+        Assert.Equal([new ShipId(2), new ShipId(3)], first.Select(command => command.ShipId));
+        Assert.Equal(first[0].TargetEntityId, first[1].TargetEntityId);
+
+        session.AdvanceTo(new(1_500));
+
+        Assert.Single(Cargo(session, 2).DiscreteItems);
+        Assert.Empty(Cargo(session, 3).DiscreteItems);
+        CollectCargoObjectCommand retry = Assert.IsType<CollectCargoObjectCommand>(session.CommandRecords.Last(record =>
+            record.Envelope.Command is CollectCargoObjectCommand collect && collect.ShipId == new ShipId(3)).Envelope.Command);
+        Assert.NotEqual(first[1].TargetEntityId, retry.TargetEntityId);
+    }
+
+    [Fact]
+    public void ScriptedControlSuspendsAutonomousCargoAndResumesTheSameOrder()
+    {
+        using GameSession session = Create(autonomous: true);
+        ShipId collector = new(2);
+        session.AdvanceTo(SimulationTime.Zero);
+        ShipOrderId order = Ship(session, 2).CurrentOrder!.Id;
+        var script = new CommandSource(CommandSourceKind.Script, new CommandSourceId("salvage-override"));
+
+        Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(script,
+            new BeginScriptedOverrideCommand(collector, new ActorOverrideReasonId("test"), default)).Result.Status);
+        session.AdvanceTo(new(500));
+
+        Assert.Empty(Cargo(session, 2).PhysicalReservations);
+        Assert.Equal(new AutonomousCargoWorkView(AutonomousCargoWaitReason.ControllerUnavailable, order, null),
+            Ship(session, 2).AutonomousCargoWork);
+        Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(script,
+            new EndScriptedOverrideCommand(collector, ScriptedOverrideReleasePolicy.CancelOutstanding, new(1))).Result.Status);
+        session.AdvanceTo(new(500));
+
+        Assert.Equal(order, Ship(session, 2).CurrentOrder!.Id);
+        Assert.Single(session.CommandRecords, record => record.Envelope.Command is CollectCargoObjectCommand);
+        Assert.Single(Cargo(session, 2).PhysicalReservations);
+    }
 
     [Fact]
     public void ObjectOrderStartsTimedCollectionAndTransfersNothingBeforeCompletion()
@@ -490,22 +571,24 @@ public sealed class CargoCollectionOrderTests
     private static GameShipSnapshot Ship(GameSession session, ulong ship) => session.CaptureSnapshot().Ships.Single(value => value.Id == new ShipId(ship));
     private static InventoryCheckpoint Cargo(GameSession session, ulong ship) => session.CaptureCheckpoint().Value!.Lifecycle.Inventories.Inventories.Single(value => value.Id == new InventoryId(ship));
 
-    private static GameSession Create(int collectors = 1, bool fullCollector = false, bool field = false, ulong lifetime = 20000, long collectorX = 0, bool economy = false)
+    private static GameSession Create(int collectors = 1, bool fullCollector = false, bool field = false, ulong lifetime = 20000,
+        long collectorX = 0, bool economy = false, bool autonomous = false, bool ejectOnSetup = true)
     {
         ShipDesign Design(ulong id, ulong capacity) => new(new(id), "Fixture", new ConstructionRecipe([], new Work(1)),
-            new(capacity), GameSessionTestFixture.ManeuverCapability, 10000, 5000);
+            new(capacity), GameSessionTestFixture.ManeuverCapability, 10000, 5000, autonomousCargoCollection: autonomous && id != 1);
+        PhysicalDefinition item = autonomous ? Salvage : Item;
         int count = field ? 8 : 3;
         var ships = new List<InitialShipSetup>
         {
             new(new(1), new(1), new(1), new(1), Design(1, 100), GameSessionTestFixture.Position(0, 0),
-                GameSessionTestFixture.PlayerController, cargo: Enumerable.Repeat(Item, count)),
+                GameSessionTestFixture.PlayerController, cargo: Enumerable.Repeat(item, count)),
         };
         for (ulong index = 2; index < (ulong)collectors + 2; index++)
             ships.Add(new(new(index), new(index), new(index), new(1), Design(index, fullCollector ? 1UL : 100UL),
-                GameSessionTestFixture.Position(collectorX, 0), GameSessionTestFixture.PlayerController, cargo: fullCollector ? [Item] : []));
-        var policy = new CargoDispositionPolicy(QualifiedContentKey.Create("test.cargo", "cargo-policy", "orders"), 1, 1, 1, 1,
-            [new(CargoLossCause.EntityDestruction, new(1, 2)), new(CargoLossCause.StorageModuleLoss, new(1, 2)), new(CargoLossCause.FunctionalEjection, new(1, 1))],
-            4, 0, new(lifetime), new(1000), new(15000), new(100));
+                GameSessionTestFixture.Position(collectorX, 0), autonomous
+                    ? new(ActorControllerKind.Autonomous, new CommandSourceId("collector")) : GameSessionTestFixture.PlayerController,
+                cargo: fullCollector ? [item] : []));
+        CargoDispositionPolicy policy = CollectionFixturePolicy(lifetime);
         var navigation = new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(1));
         GameSessionEconomySetup? economySetup = economy
             ? new([], [], [], [], [], [], [], new HierarchicalLogisticsNavigation(new Dictionary<LocationId, SystemPosition>(), navigation),
@@ -514,11 +597,21 @@ public sealed class CargoCollectionOrderTests
             GameSessionTestFixture.Relationships, GameSessionTestFixture.RootSeed, 256, GameSessionTestFixture.Player, cargoPolicy: policy);
         var session = new GameSession(setup, navigation);
         session.SubmitCommand(GameSessionTestFixture.Player, new MoveShipCommand(new(1), GameSessionTestFixture.Destination(0, 0), OrderPlacement.ReplaceAll));
+        if (ejectOnSetup) EjectFixtureCargo(session, item, count, field, policy);
+        return session;
+    }
+
+    private static CargoDispositionPolicy CollectionFixturePolicy(ulong lifetime) => new(
+        QualifiedContentKey.Create("test.cargo", "cargo-policy", "orders"), 1, 1, 1, 1,
+        [new(CargoLossCause.EntityDestruction, new(1, 2)), new(CargoLossCause.StorageModuleLoss, new(1, 2)), new(CargoLossCause.FunctionalEjection, new(1, 1))],
+        4, 0, new(lifetime), new(1000), new(15000), new(100));
+
+    private static void EjectFixtureCargo(GameSession session, PhysicalDefinition item, int count, bool field, CargoDispositionPolicy policy)
+    {
         var request = new CargoDispositionRequest(new(new CargoDispositionTrigger.Command(new(1)), new(1), 0), new(1),
             GameSessionTestFixture.Position(0, 0), field ? CargoLossCause.StorageModuleLoss : CargoLossCause.FunctionalEjection, policy,
-            Enumerable.Range(1, count).Select(index => (CargoDispositionSelection)new CargoDispositionSelection.Discrete(Item.Key, new((ulong)index))).ToArray(), []);
+            Enumerable.Range(1, count).Select(index => (CargoDispositionSelection)new CargoDispositionSelection.Discrete(item.Key, new((ulong)index))).ToArray(), []);
         Assert.True(session.CommitCargoDisposition(request).WasApplied);
-        return session;
     }
 
 }

@@ -30,7 +30,11 @@ internal sealed record ShipDesignPolicyCheckpoint(
     ShipManeuverCapabilityCheckpoint? ManeuverCapability,
     ulong? SensorRadiusUnits,
     ulong? PickupRangeUnits = null,
-    StationConstructionCapabilityCheckpoint? StationConstructionCapability = null);
+    StationConstructionCapabilityCheckpoint? StationConstructionCapability = null)
+{
+    // Absent in saves created before autonomous cargo selection was supported.
+    public bool? AutonomousCargoCollection { get; init; }
+}
 
 internal sealed record MaterializationPolicyCheckpoint(
     FacilityId FacilityId,

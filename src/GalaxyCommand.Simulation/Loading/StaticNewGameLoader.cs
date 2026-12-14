@@ -385,7 +385,7 @@ public static partial class StaticNewGameLoader
 
     /// <summary>
     /// Assigns construction design IDs from qualified-key order and admits only
-    /// explicit maneuver, recipe and optional station-builder vocabulary.
+    /// explicit maneuver, recipe and optional ship policy vocabulary.
     /// </summary>
     private static Dictionary<QualifiedContentKey, ShipDesign> ComposeShipDesigns(
         ResolvedContentCatalog catalog,
@@ -428,6 +428,10 @@ public static partial class StaticNewGameLoader
             if (definition.Values.Properties.ContainsKey("inputs")
                 && !TryComposeStationMaterialQuantities(definition.Values, "inputs", definition, materials,
                     "$definition.values.inputs", diagnostics, out inputs)) continue;
+            if (definition.Values.Properties.TryGetValue("autonomousCargoCollection", out ContentValue? cargoCollection)
+                && cargoCollection is not ContentBooleanValue)
+                diagnostics.Add(Diagnostic(key.ToString(), "$definition.values.autonomousCargoCollection",
+                    "Autonomous cargo collection must be an explicit boolean."));
             if (diagnostics.Count != beforeOptional) continue;
 
             designs.Add(
@@ -440,7 +444,8 @@ public static partial class StaticNewGameLoader
                     maneuverCapability!,
                     sensorRadius,
                     pickupRange,
-                    construction));
+                    autonomousCargoCollection: cargoCollection is ContentBooleanValue { Value: true },
+                    stationConstructionCapability: construction));
         }
 
         return designs;
@@ -448,7 +453,8 @@ public static partial class StaticNewGameLoader
 
     /// <summary>
     /// Enforces the complete ship-design vocabulary while allowing only the
-    /// explicitly optional deceleration, station-builder capability and material inputs to be absent.
+    /// explicitly optional deceleration, station-builder capability, material inputs,
+    /// and autonomous cargo collection to be absent.
     /// </summary>
     private static bool TryShipDesignProperties(
         ContentObjectValue? value,
@@ -469,7 +475,7 @@ public static partial class StaticNewGameLoader
             "turnRateDegreesPerSecond",
         ];
         string[] properties = [.. required];
-        foreach (string optional in new[] { "customPassiveDecelerationMetersPerSecondSquared", "stationConstructionCapability", "inputs" })
+        foreach (string optional in new[] { "customPassiveDecelerationMetersPerSecondSquared", "stationConstructionCapability", "inputs", "autonomousCargoCollection" })
             if (value?.Properties.ContainsKey(optional) == true) properties = [.. properties, optional];
         return TryObjectProperties(
             value,

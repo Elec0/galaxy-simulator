@@ -136,6 +136,20 @@ internal static class CheckpointJsonContracts
         codec.Object<CargoCollectionSettlementOutcome>(["DefinitionKey", "Quantity", "InstanceId", "Retired"]);
         codec.Object<CargoCollectionTarget>(["ShipId", "OrderId", "TargetId", "Anchor", "NeedsSelection"]);
         codec.Object<CargoCollectionWake>(["ShipId", "OrderId", "AcceptedCommand"]);
+        codec.Object<AutonomousCargoShipCheckpoint>(["Ship", "Offset", "ContinueAt", "Commitment", "Reason", "SourceRevision"]);
+        codec.Object<AutonomousCargoSelectionCheckpoint>(["Ships", "Wake"]);
+        codec.Enum<AutonomousCargoWaitReason>([
+            ("waiting", AutonomousCargoWaitReason.Waiting),
+            ("searching", AutonomousCargoWaitReason.Searching),
+            ("collecting", AutonomousCargoWaitReason.Collecting),
+            ("no-visible-cargo", AutonomousCargoWaitReason.NoVisibleCargo),
+            ("no-capacity", AutonomousCargoWaitReason.NoCapacity),
+            ("no-viable-cargo", AutonomousCargoWaitReason.NoViableCargo),
+            ("binding-direction", AutonomousCargoWaitReason.BindingDirection),
+            ("freight", AutonomousCargoWaitReason.Freight),
+            ("busy", AutonomousCargoWaitReason.Busy),
+            ("controller-unavailable", AutonomousCargoWaitReason.ControllerUnavailable),
+        ]);
         codec.Object<CargoDebrisAlias>(["Alias", "Canonical"]);
         codec.Object<CargoDebrisCircle>(["OriginalFieldId", "Center", "RadiusMeters"]);
         codec.Object<CargoDebrisFieldsCheckpoint>(["MergeBehaviorVersion", "Revision", "FieldIds", "Fields", "Aliases", "Tombstones"]);
@@ -272,6 +286,7 @@ internal static class CheckpointJsonContracts
         codec.Object<GameEvent.CargoCollectionCompletion>(["ShipId", "OrderId", "AttemptGeneration"]);
         codec.Object<GameEvent.CargoCollectionRangeExit>(["ShipId", "OrderId", "AttemptGeneration"]);
         codec.Object<GameEvent.CargoCollectionReevaluation>(["Work"]);
+        codec.Object<GameEvent.AutonomousCargoSelection>([]);
         codec.Object<GameEvent.CargoExpiry>(["ObjectId"]);
         codec.Object<GameEvent.Economic>(["Event"]);
         codec.Object<GameEvent.EconomicReevaluation>([]);
@@ -285,7 +300,8 @@ internal static class CheckpointJsonContracts
         codec.Scalar<GameFactSequence>("Value");
         codec.Object<GameFactStoreCheckpoint>(["Capacity", "Sequences", "RetainedFacts"]);
         codec.Object<GameplayCommandEnvelope>(["Sequence", "SubmittedAt", "Source", "Command"]);
-        codec.Object<GameSessionCheckpoint>(["Engine", "RuntimePolicies", "WorldTopology", "Movement", "Control", "Orders", "Lifecycle", "Relationships", "Economy", "Random", "Facts", "CommandAdmission", "InventoryCommit", "SpatialInteractions", "PlayerObservation", "Cargo", "CargoCollectionAttempts", "CargoCollectionTargets", "Stations", "StationTargetContinuation", "Dialogue"]);
+        codec.Object<GameSessionCheckpoint>(["Engine", "RuntimePolicies", "WorldTopology", "Movement", "Control", "Orders", "Lifecycle", "Relationships", "Economy", "Random", "Facts", "CommandAdmission", "InventoryCommit", "SpatialInteractions", "PlayerObservation", "Cargo", "CargoCollectionAttempts", "CargoCollectionTargets", "Stations", "StationTargetContinuation", "Dialogue"],
+            omittableExtraMembers: ["AutonomousCargoSelection"]);
         codec.Object<IdSequenceCheckpoint>(["NextValue"]);
         codec.Object<InitialStationModuleSetup>(["Id", "DefinitionKey", "Enabled", "FacilityId"]);
         codec.Object<InitialStationSetup>(["EntityId", "Id", "InventoryId", "PrincipalId", "DefinitionKey", "Position", "Modules", "CreatedAt"]);
@@ -438,8 +454,9 @@ internal static class CheckpointJsonContracts
         codec.Object<ShipConnectorTransitStartedFact>(["ShipId", "Transit", "OrderId"]);
         codec.Object<ShipCruiseDroppedOutFact>(["ShipId", "MotionId", "Position", "Velocity", "DroppedOutAt", "OrderId"]);
         codec.Object<ShipCruiseEnteredFact>(["ShipId", "MotionId", "Position", "Velocity", "EnteredAt", "OrderId"]);
-        codec.Object<ShipDesign>(["Id", "Name", "Recipe", "CargoCapacity", "ManeuverCapability", "SensorRadiusUnits", "PickupRangeUnits", "StationConstructionCapability"]);
-        codec.Object<ShipDesignPolicyCheckpoint>(["Id", "Name", "Inputs", "RequiredWork", "CargoCapacity", "ManeuverCapability", "SensorRadiusUnits", "PickupRangeUnits", "StationConstructionCapability"]);
+        codec.Object<ShipDesign>(["Id", "Name", "Recipe", "CargoCapacity", "ManeuverCapability", "SensorRadiusUnits", "PickupRangeUnits", "StationConstructionCapability"],
+            omittableExtraMembers: ["AutonomousCargoCollectionPolicy:autonomousCargoCollection"]);
+        codec.Object<ShipDesignPolicyCheckpoint>(["Id", "Name", "Inputs", "RequiredWork", "CargoCapacity", "ManeuverCapability", "SensorRadiusUnits", "PickupRangeUnits", "StationConstructionCapability"], omittableExtraMembers: ["AutonomousCargoCollection"]);
         codec.Scalar<ShipHeading>("Millidegrees");
         codec.Scalar<ShipId>("Value");
         codec.Object<ShipKinematicState>(["Position", "Velocity", "Heading"]);
@@ -615,6 +632,7 @@ internal static class CheckpointJsonContracts
             ("cargo-collection-completion", typeof(GameEvent.CargoCollectionCompletion)),
             ("cargo-collection-range-exit", typeof(GameEvent.CargoCollectionRangeExit)),
             ("cargo-collection-reevaluation", typeof(GameEvent.CargoCollectionReevaluation)),
+            ("autonomous-cargo-selection", typeof(GameEvent.AutonomousCargoSelection)),
             ("cargo-expiry", typeof(GameEvent.CargoExpiry)),
             ("economic", typeof(GameEvent.Economic)),
             ("economic-reevaluation", typeof(GameEvent.EconomicReevaluation)),

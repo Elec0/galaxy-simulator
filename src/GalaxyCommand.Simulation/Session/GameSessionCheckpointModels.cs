@@ -18,7 +18,8 @@ internal sealed record GameSessionRuntimeCheckpoint(
     CargoCollectionAttemptOwnerCheckpoint? CargoCollectionAttempts = null,
     IReadOnlyList<CargoCollectionTarget>? CargoCollectionTargets = null,
     StationRuntimeCheckpoint? Stations = null,
-    StationTargetContinuationCheckpoint? StationTargetContinuation = null);
+    StationTargetContinuationCheckpoint? StationTargetContinuation = null,
+    AutonomousCargoSelectionCheckpoint? AutonomousCargoSelection = null);
 
 internal sealed record GameSessionCheckpoint(
     SimulationEngineCheckpoint<GameEvent> Engine,
@@ -46,5 +47,7 @@ internal sealed record GameSessionCheckpoint(
     // Composition provenance accompanies the in-memory checkpoint. The save codec
     // writes its bounded compatibility inventory and identity bindings explicitly.
     internal AuthoredSaveContent? AuthoredContent { get; init; }
+
+    internal AutonomousCargoSelectionCheckpoint? AutonomousCargoSelection { get; init; }
 }
 

@@ -15,8 +15,8 @@ autonomous work selection.
 to the live economy and transport owners. The [scenario coverage](../validation/planning-policy-scenarios.md)
 includes both the reference model and live simulation. Authored session
 setup supplies goals, government policy, and explicit ship delegations.
-[TASK-136](../task-list.md#task-136) owns general ship work selection from
-the direction this planning domain publishes.
+[TASK-136](../task-list.md#task-136) implements freight eligibility and
+cargo selection using the direction this planning domain publishes.
 
 Factions pursue goals across many ships and facilities and follow operating
 processes while doing so. Independent ships need goals and priorities of
@@ -719,11 +719,44 @@ scope.
 
 ### Ship work selection
 
+#### Initial live work
+
+TASK-136 starts with freight and cargo collection. The existing Logistics
+wave selects freight first. General ship selection runs afterward and uses
+the cargo collection owner's ordinary order and admission path. Both waves
+consider the ship's current autonomy and existing work before starting a
+new commitment.
+
+A ship design opts into cargo work with `autonomousCargoCollection`. Omitted
+policy leaves the ship's existing behavior in place. An idle autonomous ship
+considers individual cargo objects in its principal's committed coverage. It
+scores the storage it can actually recover in whole cargo units, then subtracts
+one point per started ten simulation seconds of estimated approach and
+collection combined. Approach cost is zero for an object already in pickup
+range. An object must score above zero. Equal scores favor the lowest object
+identity.
+
+The source orders objects by occupied storage and identity before applying
+the page limits. After a page without an admission, the selector resumes
+one simulation millisecond later at the first unprocessed object. A relevant
+change to the ship's inputs or visible cargo invalidates that cursor. An idle
+ship with no viable work waits for a change such as new cargo, new coverage,
+freed capacity, the end of freight, or the end of a binding assignment.
+
+Admission preserves ordinary cargo contention. A ship order does not claim
+exclusive rights to an object. The cargo owner resolves concurrent collections
+at settlement and retains cargo and movement authority through interruption
+and restore. Owned ship detail exposes the current selection reason, cargo
+order, and blocking issuer where applicable.
+
+Mining, public contracts, repair, and patrol can join the selector when
+their gameplay owners supply live opportunities and admission.
+
 #### Opportunities and eligibility
 
-Start with four opportunity sources. A ship can generate local service
-needs, discover action targets from an approved domain view, evaluate
-eligible public offers, or receive direct assignments. The shared unit of
+The selector supports four kinds of opportunity source. A ship can generate
+local service needs, discover action targets from an approved domain view,
+evaluate eligible public offers, or receive direct assignments. The shared unit of
 selection is concrete work with a target or outcome, which can produce
 several orders under an admitted commitment. For example, mining picks a
 specific workable deposit, freight picks a feasible shipment, and a patrol

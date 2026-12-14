@@ -161,7 +161,7 @@ public sealed partial class EconomicRuntimeCoordinator
 
         planning.ForgetScheduledFreight(request.Version.Id);
         if (planning.FindDelegation(step.Option.ShipId) is not { } delegation
-            || CanControlFactionFreighter?.Invoke(delegation) != true
+            || !CanMatchFactionFreight(delegation)
             || _ships.GetFreighter(step.Option.ShipId) is not { } ship)
             return false;
         FactionFreightAssessment assessment = LogisticsSystem.AssessFactionFreight(_transportBoard, [ship],

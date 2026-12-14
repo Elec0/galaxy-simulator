@@ -7,6 +7,36 @@ namespace GalaxyCommand.Simulation.Tests;
 public sealed class StaticNewGameLoaderTests
 {
     [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", true)]
+    [InlineData("\"true\"", false)]
+    public void ShipAutonomousCargoCollectionCanBeConfiguredWithAnExplicitBoolean(string authored, bool accepted)
+    {
+        string temporaryRoot = Path.Combine(Path.GetTempPath(), $"galaxy-command-ship-cargo-{Guid.NewGuid():N}");
+        string packageDirectory = Path.Combine(temporaryRoot, "galaxy-command.core");
+        Directory.CreateDirectory(packageDirectory);
+        try
+        {
+            string sourceDirectory = Path.Combine(FindRepositoryRoot(), "content", "built-in", "galaxy-command.core");
+            foreach (string fileName in new[] { "package.json", "definitions.json", "minimal.json" })
+                File.Copy(Path.Combine(sourceDirectory, fileName), Path.Combine(packageDirectory, fileName));
+            string path = Path.Combine(packageDirectory, "definitions.json");
+            File.WriteAllText(path, File.ReadAllText(path).Replace("\"pickupRangeMeters\": 5000",
+                $"\"pickupRangeMeters\": 5000, \"autonomousCargoCollection\": {authored}", StringComparison.Ordinal));
+
+            StaticNewGameLoadResult result = BuiltInNewGame.Load(temporaryRoot,
+                GameSessionTestFixture.RootSeed, 64, maximumDegreeOfParallelism: 2);
+
+            Assert.Equal(accepted, result.IsSuccess);
+            if (accepted)
+                Assert.Equal(bool.Parse(authored), Assert.Single(result.Setup!.Ships).Design.AutonomousCargoCollection);
+            else
+                Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Path == "$definition.values.autonomousCargoCollection");
+        }
+        finally { Directory.Delete(temporaryRoot, recursive: true); }
+    }
+
+    [Theory]
     [InlineData("0", true)]
     [InlineData("18446744073709551615", true)]
     [InlineData("-1", false)]
@@ -82,6 +112,7 @@ public sealed class StaticNewGameLoaderTests
         Assert.Equal(new ConstructionDesignId(1), ship.Design.Id);
         Assert.Equal(new Quantity(100), ship.Design.CargoCapacity);
         Assert.Equal(10_000UL, ship.Design.SensorRadiusUnits);
+        Assert.False(ship.Design.AutonomousCargoCollection);
         Assert.Equal(10_000UL, ship.Design.ManeuverCapability.BaseMassKilograms);
         Assert.Equal(
             10_000UL,

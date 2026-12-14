@@ -4,6 +4,13 @@ namespace GalaxyCommand.Simulation;
 
 public sealed partial class EconomicRuntimeCoordinator
 {
+    internal Func<ShipId, bool>? CanStartAutonomousFreight { get; set; }
+
+    /// <summary>Applies fresh availability in addition to delegation without changing release authority for admitted trips.</summary>
+    private bool CanMatchFactionFreight(FactionPlanningDelegation delegation) =>
+        CanControlFactionFreighter?.Invoke(delegation) == true
+        && CanStartAutonomousFreight?.Invoke(delegation.Ship) != false;
+
     /// <summary>Applies binding direction and scope before treating a freighter as available to a plan.</summary>
     private bool DirectionAllowsFreight(FactionPlanningDomain planning, PlanningRequest request,
         FactionFreightOption option, SimulationTime now)
@@ -29,9 +36,11 @@ public sealed partial class EconomicRuntimeCoordinator
         return true;
     }
 
-    /// <summary>Ordinary matching cannot divert a delegated freighter away from binding direction.</summary>
+    /// <summary>Fresh session matches require idle autonomy and must honor delegated direction. Transport owns existing retries.</summary>
     private bool CanMatchOrdinaryFreight(ShipId ship, LocationId destination, SimulationTime now)
     {
+        if (CanStartAutonomousFreight?.Invoke(ship) == false)
+            return false;
         if (Planning is not { } planning || planning.FindDelegation(ship) is not { } delegation)
             return true;
         if (CanControlFactionFreighter?.Invoke(delegation) != true

@@ -15,18 +15,28 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         if (!_movement.TryHandoffInteractionMotions(captured, owner, CurrentTime, _agenda,
             static item => new GameEvent.SpatialMovement(item))) return false;
         foreach (InteractionMotionRequest request in captured) _controlledMotionShips.Add(request.ShipId);
+        if (captured.Length != 0) NotifyAutonomousCargoChanged();
         return true;
     }
 
-    /// <summary>Removes derived boundaries only after every requested release commits.</summary>
+    /// <summary>Releases the entire batch and wakes freight matching when a released freighter can become available.</summary>
     internal bool TryReleaseInteractionMotions(IEnumerable<InteractionMotionReleaseRequest> requests, InteractionMotionOwner owner,
         out IReadOnlyDictionary<ShipId, ShipKinematicState>? released)
     {
         ThrowIfUnhealthy();
         ArgumentNullException.ThrowIfNull(requests);
         InteractionMotionReleaseRequest[] captured = requests.ToArray();
+        bool needsEconomicWake = captured.Any(request => request is not null && CanWakeFreightMatching(request.ShipId)
+            && !_orders.HasActive(request.ShipId));
+        if (needsEconomicWake && !CanRequestEconomicReevaluation())
+        {
+            released = null;
+            return false;
+        }
         if (!_movement.TryReleaseInteractionMotions(captured, owner, CurrentTime, out released)) return false;
+        if (needsEconomicWake) RequestEconomicReevaluation();
         foreach (InteractionMotionReleaseRequest request in captured) _controlledMotionShips.Remove(request.ShipId);
+        if (captured.Length != 0) NotifyAutonomousCargoChanged();
         return true;
     }
 
@@ -59,6 +69,12 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             }
             if (_agenda.NextEventKey is { } next && next.Timestamp < through) through = next.Timestamp;
             if (NextObservationBoundary?.Invoke(through) is { } observation && observation < through) through = observation;
+            if (FindAutonomousCargoCoverageBoundary(through) is { } cargoCoverage)
+            {
+                _autonomousCargoInputsDirty = true;
+                ScheduleAutonomousCargoWake(cargoCoverage);
+                through = cargoCoverage;
+            }
             events = checked(events + _engine.RunUntil(through).EventsProcessed);
             // RunUntil can advance to a derived observation boundary without an
             // agenda event. Join evidence there after all due physical work.

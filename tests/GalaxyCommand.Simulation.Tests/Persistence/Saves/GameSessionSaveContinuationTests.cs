@@ -75,6 +75,31 @@ public sealed class GameSessionSaveContinuationTests
     }
 
     [Fact]
+    public void EncodedFreightWakeAfterOverrideReleaseAdmitsTheSameTrip()
+    {
+        using GameSession original = CreateTransportSession();
+        ShipId ship = GameSessionTestFixture.Ship;
+        var script = new CommandSource(CommandSourceKind.Script, new CommandSourceId("freighter-override"));
+        AssertAccepted(original.SubmitCommand(script,
+            new BeginScriptedOverrideCommand(ship, new ActorOverrideReasonId("test"), default)));
+        original.AdvanceTo(new(1_000));
+        Assert.Empty(Capture(original).Economy!.Transport.Board.Jobs);
+        AssertAccepted(original.SubmitCommand(script,
+            new EndScriptedOverrideCommand(ship, ScriptedOverrideReleasePolicy.CancelOutstanding, new(1))));
+        EventKey wake = Assert.IsType<EventKey>(Capture(original).Economy!.PendingWake);
+        using GameSession restored = RoundTrip(original);
+        Assert.Equal(wake, Capture(restored).Economy!.PendingWake);
+
+        original.AdvanceTo(new(10_000));
+        restored.AdvanceTo(new(10_000));
+
+        Assert.Single(Capture(restored).Economy!.Transport.Board.Jobs);
+        Assert.Equal(2, restored.CaptureSnapshot().Ships.Count);
+        Assert.Equal(original.ReadFactsAfter(null, 256).Facts, restored.ReadFactsAfter(null, 256).Facts);
+        AssertSameEncodedCheckpoint(original, restored);
+    }
+
+    [Fact]
     public void EncodedPhysicalInventoryPreservesCurrentCatalogAdmissionAndReplayIdentity()
     {
         using GameSession original = GameSessionTestFixture.Create(navigation:
@@ -357,7 +382,8 @@ public sealed class GameSessionSaveContinuationTests
             [new StarSystem(GameSessionTestFixture.System, "System")],
             [new InitialShipSetup(GameSessionTestFixture.Entity, GameSessionTestFixture.Ship,
                 GameSessionTestFixture.CargoInventory, GameSessionTestFixture.Principal,
-                GameSessionTestFixture.Design, GameSessionTestFixture.Position(0, 0), GameSessionTestFixture.PlayerController)],
+                GameSessionTestFixture.Design, GameSessionTestFixture.Position(0, 0),
+                new ActorController(ActorControllerKind.Autonomous, new CommandSourceId("freighter")))],
             new ConnectorTopology([], []),
             [new ShipMaterializationPolicy(new(2), GameSessionTestFixture.Principal,
                 GameSessionTestFixture.Position(0, 0), GameSessionTestFixture.PlayerController,

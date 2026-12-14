@@ -69,9 +69,16 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }
     }
 
-    /// <summary>Freight additionally needs an actor free of an active ship order.</summary>
+    /// <summary>New freight work needs an active autonomous controller free of ship orders and independently controlled motion.</summary>
+    private bool CanStartAutonomousFreight(ShipId ship) =>
+        _control.Contains(ship)
+        && _control.Capture(ship).ActiveController.Kind == ActorControllerKind.Autonomous
+        && !_orders.HasActive(ship)
+        && _movement.GetState(ship) is ShipSpatialState.AtPosition;
+
+    /// <summary>Resolves the existing faction authority used for admission and owner-approved release requests.</summary>
     private bool CanUseFactionFreighter(FactionPlanningDelegation delegation) =>
-        CaptureFactionDirectionAuthority(delegation.Ship)?.Delegation == delegation && _orders.GetActive(delegation.Ship) is null;
+        CaptureFactionDirectionAuthority(delegation.Ship)?.Delegation == delegation && !_orders.HasActive(delegation.Ship);
 
     /// <summary>Retains only the earliest planning-time boundary, after physical events at that time.</summary>
     private void RefreshFactionPlanningWake(SimulationTime now)

@@ -7,6 +7,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         if (_economy is null)
         {
             _stations?.Reconcile(now);
+            ReconcileAutonomousCargo(now);
             return;
         }
 
@@ -61,6 +62,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         InvalidateSensorEligibility(sensorEligibility);
         _stations?.Reconcile(now);
         RefreshFactionPlanningWake(now);
+        ReconcileAutonomousCargo(now, reconciliation.Assignment.Commit.Assignments.Count != 0);
     }
 
     public void AccrueTo(SimulationTime now)
@@ -74,6 +76,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         SimulationTime now,
         EventAgenda<GameEvent> agenda)
     {
+        if (simulationEvent.Payload is GameEvent.AutonomousCargoSelection)
+            return CompleteAutonomousCargoWake(simulationEvent);
         if (simulationEvent.Payload is GameEvent.StationTargetContinuation) return ContinueStationTargets(simulationEvent);
         if (simulationEvent.Payload is GameEvent.FactionPlanningReevaluation)
         {
@@ -284,6 +288,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                             // finishes drag. Re-evaluate the order without ending
                             // or restarting an independently timed pickup.
                             continueOrders = collecting is not null;
+                            NotifyAutonomousCargoChanged();
                             break;
                         }
 
@@ -371,6 +376,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                 new GameEventKind.SpatialMovement(spatial.Event),
             GameEvent.Economic economic => new GameEventKind.Economic(economic.Event),
             GameEvent.StationTargetContinuation => new GameEventKind.StationTargetContinuation(),
+            GameEvent.AutonomousCargoSelection => new GameEventKind.AutonomousCargoSelection(),
             GameEvent.EconomicReevaluation => new GameEventKind.EconomicReevaluation(),
             GameEvent.FactionPlanningReevaluation => new GameEventKind.FactionPlanningReevaluation(),
             GameEvent.SpatialInteraction interaction => new GameEventKind.SpatialInteraction(interaction.Forecast.Candidate),
@@ -439,6 +445,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }
 
         InvalidateSensorEligibility(sensorEligibility);
+        if (result.Disposition == ScheduledEventDisposition.Applied) NotifyAutonomousCargoChanged();
         return result.Disposition;
     }
 

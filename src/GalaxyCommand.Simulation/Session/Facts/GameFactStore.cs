@@ -114,6 +114,8 @@ internal sealed class GameFactStore
 
     internal bool HasPendingPlayerDisclosure => _firstPendingPlayerDisclosure is not null;
 
+    internal Action<IReadOnlyList<GameFactEnvelope>>? AfterCommit { get; set; }
+
     /// <summary>Copies only the unjoined retained suffix, excluding evicted facts and completed receipts.</summary>
     internal IReadOnlyList<GameFactEnvelope> CapturePendingPlayerDisclosure()
     {
@@ -329,6 +331,7 @@ internal sealed class GameFactStore
         _nextSequence = finalValue == ulong.MaxValue
             ? null
             : finalValue + 1;
+        AfterCommit?.Invoke(committed);
     }
 
     internal GameFactReadResult ReadAfter(

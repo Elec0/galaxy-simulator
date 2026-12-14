@@ -58,5 +58,23 @@ owner reaches a safe boundary. A late delivery can miss its request
 cutoff while Transport retains cargo and its unloading job. The
 [direction cases](../../tests/GalaxyCommand.Simulation.Tests/Factions/PlanningDirectionRuntimeTests.cs)
 check delegated visibility, effective windows, and rejection of stale
-controller proposals. General ship work selection still integrates with
-this direction under TASK-136.
+controller proposals. The
+[session freight cases](../../tests/GalaxyCommand.Simulation.Tests/Session/GameSessionEconomySetupTests.cs)
+check that a new match requires an idle autonomous ship. They also check
+reevaluation on order completion, override release, and controlled-motion
+release. The
+[freight and cargo integration cases](../../tests/GalaxyCommand.Simulation.Tests/Actors/Orders/AutonomousCargoFreightIntegrationTests.cs)
+exercise freight precedence and admission after a binding assignment expires.
+
+The [save continuation case](../../tests/GalaxyCommand.Simulation.Tests/Persistence/Saves/GameSessionSaveContinuationTests.cs)
+captures an override release before the freight wave runs. The restored and
+uninterrupted sessions admit the same trip and produce identical facts and
+encoded checkpoints.
+
+The [cargo ranking tests](../../tests/GalaxyCommand.Simulation.Tests/Economy/Cargo/AutonomousCargoSelectionTests.cs)
+cover cost rounding, recoverable whole units, stable ties, and both page
+allowances. The [cargo order cases](../../tests/GalaxyCommand.Simulation.Tests/Actors/Orders/CargoCollectionOrderTests.cs)
+exercise ordinary command admission, waiting for an appearance, scripted
+interruption, and retry after the cargo owner settles contention. The
+[cargo save cases](../../tests/GalaxyCommand.Simulation.Tests/Persistence/Saves/AutonomousCargoSaveContinuationTests.cs)
+retain the pending page, accepted order, and collection timer across restore.
