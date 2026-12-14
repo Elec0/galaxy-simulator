@@ -40,6 +40,14 @@ No task is currently queued.
 
 ## Future parking lot
 
+<a id="task-139"></a>
+
+- [ ] **TASK-139: Reconcile active braking with passive drag**
+  - Resolve cases where a ship stops faster by coasting than by actively
+    braking. Define and verify the shared behavior for automatic and manually
+    flown ships, including stopping times and distances.
+  - Context: [Ship braking model](architecture/ship-maneuver-kinematics.md#braking-model)
+
 <a id="task-135"></a>
 
 - [ ] **TASK-135: Verify OR-Tools allocation on desktop targets**
@@ -735,6 +743,24 @@ the project-level **Near-term work** section above.
   - Context: [Application shell and map experience](application/application-shell-and-map-experience.md) · [Fog-of-war and scouting](systems/fog-of-war-and-scouting.md) · [Gameplay content](application/gameplay-content.md) · [Presentation snapshots](architecture/presentation-snapshots.md)
 
 ## Completed foundations
+
+<a id="task-137"></a>
+
+- [x] **TASK-137: Add direct manual flight for player-owned ships**
+  - Implemented manual takeover, ship switching, momentary and throttle modes,
+    suspended-order editing and resumption, camera follow, configurable pacing,
+    save and load continuity, and coordinate-limit stops.
+  - Built on [TASK-138](#task-138). [TASK-139](#task-139) tracks the shared
+    braking and drag follow-up.
+  - Context: [Manual flight](direction/player-experience.md#manual-flight)
+
+<a id="task-138"></a>
+
+- [x] **TASK-138: Design manual ship flight controls and mechanics**
+  - Defined momentary and throttle flight controls, ship takeover and release,
+    suspended orders, camera follow, pacing, and save and load behavior.
+  - Implemented in [TASK-137](#task-137).
+  - Context: [Manual flight](direction/player-experience.md#manual-flight)
 
 <a id="task-026"></a>
 

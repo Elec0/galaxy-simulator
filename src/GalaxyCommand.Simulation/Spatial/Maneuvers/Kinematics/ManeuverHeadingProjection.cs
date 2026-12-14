@@ -89,6 +89,14 @@ public static class ManeuverHeadingProjection
         return new ShipVelocity(x, y);
     }
 
+    /// <summary>Returns the signed velocity component along the nose using the shared heading basis.</summary>
+    internal static long ForwardVelocity(ShipHeading heading, ShipVelocity velocity)
+    {
+        (long cosine, long sine) = UnitVector(heading);
+        Int128 numerator = (Int128)velocity.MillimetersPerSecondX * cosine - (Int128)velocity.MillimetersPerSecondY * sine;
+        return checked((long)ManeuverKinematics.RoundSignedRatio(numerator, (UInt128)UnitScale));
+    }
+
     /// <summary>
     /// Projects one admitted primary-plus-precision allocation into system-local
     /// acceleration. Positive lateral precision points right, clockwise from

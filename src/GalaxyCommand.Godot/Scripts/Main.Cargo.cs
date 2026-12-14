@@ -242,7 +242,7 @@ public partial class Main
     }
 
     /// <summary>Creates a text-labelled native action; the engine supplies its button role, keyboard action and disabled state.</summary>
-    private static Button AddCargoButton(BoxContainer parent, string key, Action pressed)
+    private static Button AddCargoButton(Container parent, string key, Action pressed)
     {
         string text = UiLocalization.Text(key);
         var button = new Button { Text = text, AccessibilityName = text, FocusMode = Control.FocusModeEnum.All };

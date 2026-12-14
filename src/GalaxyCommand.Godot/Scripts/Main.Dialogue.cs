@@ -133,10 +133,13 @@ public partial class Main
             return;
         }
 
+        if (what == NotificationApplicationFocusOut) _manualFlightClearRequested = true;
+
         if (what != NotificationTranslationChanged || _dialoguePanel is null || _session is null) return;
         LocalizeSessionHeader();
         LocalizeMapOverlays();
         LocalizeDeployableControls();
+        if (_presentation is not null) RefreshManualFlightPanel();
         if (_presentation is not null) RefreshDeployableControls();
         foreach ((Control control, string key) in _dialogueApplicationLabels)
         {

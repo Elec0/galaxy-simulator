@@ -45,6 +45,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         DialogueDefinitions = setup.DialogueDefinitions;
         _dialogue = new DialogueOwner(DialogueDefinitions);
         _playerCommandSource = setup.PlayerCommandSource;
+        _runtime.BindManualFlightPlayer(_playerCommandSource);
         _runtime.ObservationTimestampCompleted = CompletePlayerDisclosure;
         _runtime.NextObservationBoundary = FindNextDeployableObservationBoundary;
         _random = new DeterministicRandomOwner(setup.RandomRootSeed);
@@ -80,6 +81,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         DialogueDefinitions = dialogueDefinitions;
         _dialogue = dialogue;
         _playerCommandSource = observation.PlayerCommandSource;
+        _runtime.BindManualFlightPlayer(_playerCommandSource);
         foreach (ObservedSensorDeployableSnapshot item in observation.Deployables!)
             _deployableObservations.Add(item.View.EntityId, item);
         foreach (ObservedStationSnapshot item in observation.Stations ?? [])
@@ -110,6 +112,8 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     public InteractionInterestOwner RegisterSpatialInteractionDomain(string domainKind)
     {
         EnsureHealthy();
+        if (domainKind == ActorOrderRuntimeCoordinator.ManualMotionDomain)
+            throw new ArgumentException("The manual flight motion domain is session-owned.", nameof(domainKind));
         return _spatialInteractions.Register(domainKind);
     }
 
@@ -341,7 +345,8 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
             new PlayerObservationCheckpoint(3, value.Relationships.PlayerPrincipalId, _playerCommandSource,
                 Array.AsReadOnly(_deployableObservations.Values.OrderBy(item => item.View.EntityId.Value).ToArray()),
                 Array.AsReadOnly(_stationObservations.Values.OrderBy(item => item.View.EntityId.Value).ToArray())), value.Cargo, value.CargoCollectionAttempts, value.CargoCollectionTargets, value.Stations, value.StationTargetContinuation, _dialogue.CaptureCheckpoint())
-            { AuthoredContent = _authoredSaveContent, AutonomousCargoSelection = value.AutonomousCargoSelection };
+            { AuthoredContent = _authoredSaveContent, AutonomousCargoSelection = value.AutonomousCargoSelection,
+                ManualFlight = _runtime.CaptureManualFlightCheckpoint() };
         return CheckpointResult<GameSessionCheckpoint>.Success(checkpoint);
     }
 
@@ -517,6 +522,8 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
             || observation.ObserverPrincipalId != checkpoint.Relationships.PlayerPrincipalId)
             return CheckpointResult<GameSession>.Rejected(new CheckpointValidationFailure(
                 "$.checkpoint.playerObservation", "Player observation binding is missing or inconsistent."));
+        CheckpointValidationFailure? manualFlightFailure = runtime.Value!.RestoreManualFlightCheckpoint(checkpoint, observation.PlayerCommandSource);
+        if (manualFlightFailure is not null) return CheckpointResult<GameSession>.Rejected(manualFlightFailure);
         if (!IsValidDeployableObservation(checkpoint, observation, runtime.Value!))
             return CheckpointResult<GameSession>.Rejected(new CheckpointValidationFailure(
                 "$.checkpoint.playerObservation", "Retained deployable evidence is missing or inconsistent."));

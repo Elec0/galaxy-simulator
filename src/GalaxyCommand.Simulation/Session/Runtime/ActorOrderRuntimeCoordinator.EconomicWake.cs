@@ -10,6 +10,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         EnqueueStationShipCommand or SetStationModuleEnabledCommand
             or ControlStationProjectCommand { Action: StationProjectAction.Cancel } => true,
         EndScriptedOverrideCommand end => CanWakeFreightMatching(end.ShipId, afterOverride: true),
+        ReleaseManualFlightControlCommand release when IsManualFlightShip(release.ShipId) => CanWakeFreightMatching(release.ShipId, afterOverride: true),
+        TakeManualFlightControlCommand take when _manualFlight is { } flight && flight.ShipId != take.ShipId
+            => CanWakeFreightMatching(flight.ShipId, afterOverride: true),
         CancelShipOrderCommand cancel => CanWakeFreightMatching(cancel.ShipId) && _orders.IsActive(cancel.ShipId, cancel.OrderId),
         CancelShipGroupCommand group => group.ShipIds.Any(ship => CanWakeFreightMatching(ship) && _orders.HasActive(ship)),
         _ => false,

@@ -115,6 +115,7 @@ internal enum ActorOverrideValidation
 
 internal sealed class ActorControlRegistry
 {
+    internal static ActorOverrideReasonId ManualFlightReason { get; } = new("manual-flight");
     private readonly SortedDictionary<ShipId, ControlState> _actors =
         new(EntityIdComparer<ShipId>.Instance);
 
@@ -182,7 +183,8 @@ internal sealed class ActorControlRegistry
             }
 
             if (actor.TemporaryOverride is { } temporaryOverride
-                && (temporaryOverride.Kind != ActorControllerKind.Script
+                && ((temporaryOverride.Kind != ActorControllerKind.Script
+                        && (temporaryOverride.Kind != ActorControllerKind.Player || actor.TemporaryOverrideReason != ManualFlightReason))
                     || string.IsNullOrWhiteSpace(temporaryOverride.Id.Value)))
             {
                 return Rejected(
@@ -306,7 +308,7 @@ internal sealed class ActorControlRegistry
             return ActorOverrideValidation.Conflict;
         }
 
-        return state.Override.Matches(source)
+        return source.Kind == CommandSourceKind.Script && state.Override.Matches(source)
             ? ActorOverrideValidation.Valid
             : ActorOverrideValidation.InvalidSource;
     }
@@ -339,6 +341,15 @@ internal sealed class ActorControlRegistry
         state.Override = null;
         state.OverrideReason = null;
         state.Revision = state.Revision.Next();
+    }
+
+    /// <summary>Installs the player's temporary controller while retaining the ship's base authority.</summary>
+    internal void BeginManualFlight(ShipId shipId, CommandSource source)
+    {
+        ControlState state = GetRequired(shipId);
+        state.Revision = state.Revision.Next();
+        state.Override = new ActorController(ActorControllerKind.Player, source.Id);
+        state.OverrideReason = ManualFlightReason;
     }
 
     internal bool Remove(ShipId shipId) =>

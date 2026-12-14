@@ -7,7 +7,12 @@ namespace GalaxyCommand.Client;
 internal sealed record ApplicationPacingPreferenceState(
 	bool PauseWhenResponseRequiredDialogueOpens,
 	ApplicationEventPacingPolicyResolution EventPacing,
-	DeviceLocalPreferenceLoadFailure? StoreLoadFailure);
+	DeviceLocalPreferenceLoadFailure? StoreLoadFailure,
+	double ManualFlightSpeedCap,
+	bool ManualFlightSpeedCapUnavailable)
+{
+	internal int UnavailableSpeedCapCount => EventPacing.Warnings.Count + (ManualFlightSpeedCapUnavailable ? 1 : 0);
+}
 
 /// <summary>
 /// Connects the shared device-local preference boundary to the current
@@ -28,12 +33,16 @@ internal static class ApplicationPacingPreferences
 		ArgumentNullException.ThrowIfNull(pacing);
 
 		DeviceLocalPreferenceSnapshot preferences = store.Load();
+		double savedFlightCap = preferences.Pacing.ManualFlightSpeedCap;
+		bool flightCapUnavailable = !pacing.RunningSpeedMultipliers.Contains(savedFlightCap);
 		return new ApplicationPacingPreferenceState(
 			preferences.Pacing.PauseWhenResponseRequiredDialogueOpens,
 			ApplicationEventPacingPolicies.Resolve(
 				pacing,
 				preferences.Pacing.EventPacingOverrides),
-			store.LastLoadFailure);
+			store.LastLoadFailure,
+			flightCapUnavailable ? 1d : savedFlightCap,
+			flightCapUnavailable);
 	}
 
 	/// <summary>
@@ -49,11 +58,11 @@ internal static class ApplicationPacingPreferences
 			return "PACING PREFERENCES DEFAULTED";
 		}
 
-		return preferences.EventPacing.Warnings.Count switch
+		return preferences.UnavailableSpeedCapCount switch
 		{
 			0 => string.Empty,
 			1 => "PACING CAP FALLBACK: 1 UNAVAILABLE",
-			_ => $"PACING CAP FALLBACK: {preferences.EventPacing.Warnings.Count} UNAVAILABLE",
+			_ => $"PACING CAP FALLBACK: {preferences.UnavailableSpeedCapCount} UNAVAILABLE",
 		};
 	}
 }

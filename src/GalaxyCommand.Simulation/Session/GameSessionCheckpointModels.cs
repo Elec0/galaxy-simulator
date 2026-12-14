@@ -49,5 +49,9 @@ internal sealed record GameSessionCheckpoint(
     internal AuthoredSaveContent? AuthoredContent { get; init; }
 
     internal AutonomousCargoSelectionCheckpoint? AutonomousCargoSelection { get; init; }
+
+    internal ManualFlightCheckpoint? ManualFlight { get; init; }
 }
+
+internal sealed record ManualFlightCheckpoint(ShipId ShipId, ManualFlightMode Mode, long? TargetVelocityMillimetersPerSecond, bool FullStop);
 

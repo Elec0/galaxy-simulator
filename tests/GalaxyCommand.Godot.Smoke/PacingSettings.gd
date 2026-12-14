@@ -80,6 +80,9 @@ func exercise():
     var pause = field(window, "PauseOnDialogue")
     var informational = field(window, "InformationalDialogue")
     var offscreen = field(window, "OffscreenCombat")
+    var manual_flight = field(window, "ManualFlightSpeedCap")
+    if not check(manual_flight != null and manual_flight.get_item_text(manual_flight.selected) == "1x",
+        "Manual flight cap must default to 1x"): return false
     if not check(pause.button_pressed and informational.get_item_text(informational.selected) == "Ignore",
         "Response-required dialogue should pause by default and informational dialogue should be ignored"): return false
     if not check(offscreen.get_item_text(offscreen.selected).contains("999")
@@ -90,6 +93,7 @@ func exercise():
         "Selectable caps must come from the validated speed ladder"): return false
     pause.button_pressed = false
     if not change_option(informational, "Cap at 2x"): return false
+    if not change_option(manual_flight, "5x"): return false
     field(window, "Apply").emit_signal("pressed")
     await settle()
     var data = stored()
@@ -98,6 +102,7 @@ func exercise():
     return check(not pacing.get("pauseWhenResponseRequiredDialogueOpens")
         and actions.has({"category": INFORMATION, "kind": "cap", "multiplier": 2.0})
         and actions.has({"category": OFFSCREEN, "kind": "cap", "multiplier": 999.0})
+        and pacing.get("manualFlightSpeedCap") == 5.0
         and data.get("smokeExtra") == {"retained": true},
         "Applying pacing settings must preserve an unrelated unavailable cap and other preference categories: " + str(data))
 
@@ -108,8 +113,11 @@ func recover():
     var pause = field(window, "PauseOnDialogue")
     var informational = field(window, "InformationalDialogue")
     var offscreen = field(window, "OffscreenCombat")
+    var manual_flight = field(window, "ManualFlightSpeedCap")
     if not check(not pause.button_pressed and informational.get_item_text(informational.selected) == "Cap at 2x",
         "A fresh Godot process must restore both saved pacing choices"): return false
+    if not check(manual_flight != null and manual_flight.get_item_text(manual_flight.selected) == "5x",
+        "A fresh Godot process must restore the saved manual flight cap"): return false
     pause.button_pressed = true
     var unchanged = FileAccess.get_file_as_bytes(PREFERENCES)
     field(window, "Reset").emit_signal("pressed")
@@ -128,6 +136,7 @@ func recover():
     var pacing = data.get("pacing")
     return check(window.visible and pause.button_pressed and informational.get_item_text(informational.selected) == "Ignore"
         and offscreen.get_item_text(offscreen.selected) == "Pause"
+        and manual_flight.get_item_text(manual_flight.selected) == "1x"
         and pacing.get("pauseWhenResponseRequiredDialogueOpens") and pacing.get("eventPacingOverrides").is_empty()
         and data.get("smokeExtra") == {"retained": true},
         "Reset Pacing must restore only its category and keep the player's other preferences")

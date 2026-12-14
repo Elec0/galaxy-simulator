@@ -216,7 +216,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
             ]);
     }
 
-    public bool ShouldStop => _isPoisoned || _cargo is { IsHealthy: false } || _cargoAttempts is { IsHealthy: false };
+    public bool ShouldStop => _stopForManualFlightPause || _isPoisoned || _cargo is { IsHealthy: false } || _cargoAttempts is { IsHealthy: false };
 
     internal bool IsHealthy => !_isPoisoned && !_disposed && _cargo is not { IsHealthy: false } && _cargoAttempts is not { IsHealthy: false };
 
@@ -234,7 +234,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
                 "An unhealthy session cannot produce an authoritative checkpoint.");
         }
 
-        if (NextControlledMotionBoundary() is not null)
+        if (_controlledMotionShips.Any(ship => !IsManualFlightShip(ship)))
             return RuntimeRejected("$.checkpoint.movement",
                 "Controlled-motion session checkpoints require domain roster and scheduling persistence, which is not integrated yet.");
 
@@ -729,6 +729,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
                         checkpoint.Engine.Agenda.PendingEvents,
                         actor.ShipId,
                         maneuver),
+                ShipSpatialStateCheckpoint.InteractionControlled manual => manual.Owner == ManualMotionOwner,
                 _ => false,
             };
             if (!found)

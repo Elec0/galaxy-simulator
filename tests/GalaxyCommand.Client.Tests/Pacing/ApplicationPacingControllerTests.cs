@@ -6,6 +6,48 @@ namespace GalaxyCommand.Client.Tests;
 public sealed class ApplicationPacingControllerTests
 {
     [Fact]
+    public void ManualFlightCapsAdvancementWithoutOverwritingSelectedSpeed()
+    {
+        var pacing = new ApplicationPacingController([1d, 2d, 5d]);
+        pacing.SelectSpeed(5d);
+        pacing.SetManualFlightActive(true);
+
+        Assert.Equal(new SimulationTime(100), pacing.Advance(SimulationTime.Zero, TimeSpan.FromMilliseconds(100)));
+        Assert.Equal(5d, pacing.SelectedSpeedMultiplier);
+
+        pacing.SetManualFlightSpeedCap(2d);
+        Assert.Equal(new SimulationTime(200), pacing.Advance(SimulationTime.Zero, TimeSpan.FromMilliseconds(100)));
+
+        pacing.SetManualFlightActive(false);
+        Assert.Equal(new SimulationTime(500), pacing.Advance(SimulationTime.Zero, TimeSpan.FromMilliseconds(100)));
+    }
+
+    [Fact]
+    public void TakingAndReleasingManualControlWhilePausedLeavesTheGamePaused()
+    {
+        var pacing = new ApplicationPacingController();
+        pacing.Pause();
+        pacing.SetManualFlightActive(true);
+        Assert.True(pacing.IsPaused);
+
+        pacing.SetManualFlightActive(false);
+        Assert.True(pacing.IsPaused);
+    }
+
+    [Fact]
+    public void EventSpeedCapLeavesSelectedSpeedAloneWhenManualFlightAlreadyRunsBelowIt()
+    {
+        var pacing = new ApplicationPacingController([1d, 2d, 5d]);
+        pacing.SelectSpeed(5d);
+        pacing.SetManualFlightActive(true);
+
+        Assert.False(pacing.ApplyEventSpeedCap(2d));
+
+        pacing.SetManualFlightActive(false);
+        Assert.Equal(5d, pacing.EffectiveSpeedMultiplier);
+    }
+
+    [Fact]
     public void DefaultLadderStartsAtOneAndRetainsEveryAcceptedStep()
     {
         var pacing = new ApplicationPacingController();

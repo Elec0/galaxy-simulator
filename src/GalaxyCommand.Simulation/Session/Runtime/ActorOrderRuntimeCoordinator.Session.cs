@@ -20,6 +20,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         _interactionRegistration?.EnsureEvaluationBindings();
         try
         {
+            _stopForManualFlightPause = false;
+            if (target > CurrentTime) LastManualFlightBoundaryStop = null;
             PrepareStateUpdate(CurrentTime, _agenda);
             return AdvanceWithinControlledMotion(target);
         }
@@ -99,6 +101,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             MoveShipGroupCommand groupMove => HandleGroupMove(envelope.Source, groupMove),
             CancelShipOrderCommand cancel => HandleCancel(envelope.Source, cancel),
             CancelShipGroupCommand groupCancel => HandleGroupCancel(envelope.Source, groupCancel),
+            TakeManualFlightControlCommand or ReleaseManualFlightControlCommand or SetManualFlightModeCommand or SetManualFlightInputCommand
+                => HandleManualFlight(envelope),
             BeginScriptedOverrideCommand begin =>
                 HandleBeginOverride(envelope.Source, begin),
             EndScriptedOverrideCommand end =>
@@ -110,6 +114,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         };
         if (needsEconomicWake && result.Result.Status == CommandResultStatus.Accepted) RequestEconomicReevaluation();
         if (envelope.Command is BeginScriptedOverrideCommand or EndScriptedOverrideCommand or MoveShipCommand or MoveShipGroupCommand
+                or TakeManualFlightControlCommand or ReleaseManualFlightControlCommand
             && result.Result.Status == CommandResultStatus.Accepted) NotifyAutonomousCargoChanged();
         return CompleteOrderCommand(result);
     }
@@ -132,7 +137,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     /// <summary>
     /// Applies a prepared entity removal, invalidates inbound entity-target
     /// orders, and commits their facts before the removal fact. Controlled motion on the
-    /// removed actor or an inbound-order owner rejects before any affected owner mutates.
+    /// removed actor or an inbound-order owner normally rejects before any affected owner mutates.
+    /// Removal of the manually flown ship also ends manual flight at the removal boundary.
     /// Every departing commitment requires an exact prepared release, revalidated
     /// with its owner before the first movement agenda cancellation.
     /// </summary>
@@ -161,9 +167,12 @@ internal sealed partial class ActorOrderRuntimeCoordinator
 
         // Removal also changes inbound orders. Protect every affected controlled
         // participant before any economy, agenda, order, or lifecycle commit.
-        if (_movement.GetState(removal.ShipId) is ShipSpatialState.InteractionControlled ||
-            removal.InboundOrders.Any(targeted => _movement.GetState(targeted.ShipId) is ShipSpatialState.InteractionControlled))
+        bool losesManualFlight = IsManualFlightShip(removal.ShipId);
+        if ((!losesManualFlight && _movement.GetState(removal.ShipId) is ShipSpatialState.InteractionControlled) ||
+            removal.InboundOrders.Any(targeted => !IsManualFlightShip(targeted.ShipId)
+                && _movement.GetState(targeted.ShipId) is ShipSpatialState.InteractionControlled))
             return new EntityRemovalResult.Rejected(request, EntityRemovalRejectionReason.OwnerConflict);
+        SystemPosition? lastFlightPosition = losesManualFlight ? RequireManualKinematics(removal.ShipId).Position : null;
         bool needsEconomicWake = TargetRemovalCanWakeFreight(removal.InboundOrders);
         if (needsEconomicWake && !CanRequestEconomicReevaluation())
             return new EntityRemovalResult.Rejected(request, EntityRemovalRejectionReason.OwnerConflict);
@@ -243,6 +252,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }
 
         EntityRemovalResult result = _lifecycle.ApplyRemoval(removal, CurrentTime);
+        if (lastFlightPosition is { } position) RecordManualFlightLoss(removal.ShipId, position,
+            request.Reason == EntityRemovalReason.Destroyed ? "controlled-ship-destroyed" : "controlled-ship-removed");
         if (needsEconomicWake) RequestEconomicReevaluation();
         ReleaseRemovedStationTarget(removal.ShipId);
         _stations?.ReleaseRemovedBuilder(removal.ShipId, CurrentTime);

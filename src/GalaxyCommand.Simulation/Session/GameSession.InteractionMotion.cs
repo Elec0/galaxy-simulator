@@ -43,6 +43,8 @@ public sealed partial class GameSession
     /// <summary>Requires a live registration without allocating domain identity or inferring gameplay authority.</summary>
     private void RequireInteractionMotionDomain(InteractionMotionOwner owner)
     {
+        if (owner.DomainKind == ActorOrderRuntimeCoordinator.ManualMotionDomain)
+            throw new InvalidOperationException("The session owns manual flight motion.");
         if (_spatialInteractions.Get(owner.DomainKind) is null)
             throw new InvalidOperationException("Register the spatial interaction domain before controlling motion.");
     }

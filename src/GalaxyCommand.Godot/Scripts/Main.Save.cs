@@ -185,6 +185,7 @@ public partial class Main
 
 		// Finish queued input at the current timestamp before opening a modal.
 		if (!CompleteSessionBoundary(pauseForLeave: flow != SaveFlow.Manual)) return;
+		_manualFlightClearRequested = true;
 		SetProcess(false);
 		_saveFlow = flow;
 		_restoreSaveFocus = returnToOpener ?? CaptureSurfaceFocus(opener ?? GetViewport().GuiGetFocusOwner());

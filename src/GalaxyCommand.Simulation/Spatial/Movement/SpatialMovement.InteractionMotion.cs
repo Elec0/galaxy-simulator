@@ -87,7 +87,7 @@ public sealed partial class SpatialMovement
 
     /// <summary>Prepares exact geometry and counter capacity without changing state or publishing evidence.</summary>
     private PreparedInteractionMotion? PrepareInteractionMotion(ShipId shipId, InteractionMotionOwner owner,
-        AnalyticManeuverSegment interval, SpatialRevision expectedRevision, SimulationTime now)
+        AnalyticManeuverSegment interval, SpatialRevision expectedRevision, SimulationTime now, bool stopAtStart = false)
     {
         ArgumentNullException.ThrowIfNull(interval);
         if (!_actors.TryGetValue(shipId, out ActorState? actor) || actor.SpatialRevision != expectedRevision)
@@ -95,15 +95,23 @@ public sealed partial class SpatialMovement
         if (actor.State is not ShipSpatialState.AtPosition &&
             (actor.State is not ShipSpatialState.InteractionControlled controlled || controlled.Owner != owner))
             return null;
-        ValidateInteractionInterval(interval, KinematicStateAt(shipId, now)!.Value, now);
+        ValidateInteractionInterval(interval, KinematicStateAt(shipId, now)!.Value, now, stopAtStart);
         return new PreparedInteractionMotion(shipId, actor, expectedRevision, actor.SpatialRevision.Next(),
             actor.Generation.Next(), new ShipSpatialState.InteractionControlled(owner, interval),
             actor.State as ShipSpatialState.InteractionControlled);
     }
 
     /// <summary>Checks exact continuity and endpoint arithmetic before either direct entry or analytic handoff.</summary>
-    private static void ValidateInteractionInterval(AnalyticManeuverSegment interval, ShipKinematicState current, SimulationTime now)
+    private static void ValidateInteractionInterval(AnalyticManeuverSegment interval, ShipKinematicState current,
+        SimulationTime now, bool stopAtStart = false)
     {
+        if (stopAtStart)
+        {
+            if (interval.Acceleration != ShipAcceleration.Zero || interval.AngularRate != ShipAngularRate.Zero
+                || interval.StartRemainder is { VelocityX: not 0 } or { VelocityY: not 0 })
+                throw new ArgumentException("A controlled boundary stop must use stationary motion.", nameof(interval));
+            current = current with { Velocity = ShipVelocity.Zero };
+        }
         if (interval.StartsAt != now || interval.Start != current)
             throw new ArgumentException("An interaction interval must start at the exact current kinematic state.", nameof(interval));
         _ = interval.StateAt(interval.EndsAt);

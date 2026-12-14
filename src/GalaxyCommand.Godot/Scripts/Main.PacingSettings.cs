@@ -7,6 +7,8 @@ public partial class Main
 {
 	private Window? _pacingSettingsWindow;
 	private CheckButton _pauseOnDialogueSetting = null!;
+	private Label _manualFlightSpeedCapLabel = null!;
+	private OptionButton _manualFlightSpeedCapPicker = null!;
 	private Label _pacingSettingsStatus = null!;
 	private Button _applyPacingSettings = null!;
 	private Button _resetPacingSettings = null!;
@@ -33,6 +35,7 @@ public partial class Main
 			_pacingSettingsStatus.Text = UiLocalization.Text("ui.pacing.settings.read_failed");
 		_pauseOnDialogueSetting.ButtonPressed = _pacingSettingsOriginal.PauseWhenResponseRequiredDialogueOpens;
 		_pauseOnDialogueSetting.Disabled = !canApply;
+		_manualFlightSpeedCapPicker.Disabled = !canApply;
 		foreach (PacingSettingRow row in _pacingSettingsRows) row.Picker.Disabled = !canApply;
 		_applyPacingSettings.Disabled = !canApply;
 		_resetPacingSettings.Disabled = !canReset;
@@ -47,6 +50,14 @@ public partial class Main
 			"PacingSettings", "ui.pacing.settings.title", ClosePacingSettings, scrollable: true);
 		_pauseOnDialogueSetting = new CheckButton { Name = "PauseOnDialogue" };
 		content.AddChild(_pauseOnDialogueSetting);
+		_manualFlightSpeedCapLabel = AddSaveLabel(content, "ManualFlightSpeedCapLabel", "");
+		_manualFlightSpeedCapPicker = new OptionButton
+		{
+			Name = "ManualFlightSpeedCap",
+			FitToLongestItem = false,
+			ClipText = true,
+		};
+		content.AddChild(_manualFlightSpeedCapPicker);
 		_pacingSettingsRows =
 		[
 			AddPacingSettingRow(content, "InformationalDialogue", "ui.pacing.settings.information",
@@ -88,6 +99,7 @@ public partial class Main
 			return false;
 		}
 
+		LoadManualFlightCapChoices(pacing.RunningSpeedMultipliers);
 		var defaults = ApplicationEventPacingPolicies.CreateInitialDefaults();
 		foreach (PacingSettingRow row in _pacingSettingsRows)
 		{
@@ -117,6 +129,36 @@ public partial class Main
 		return true;
 	}
 
+	/// <summary>Retains a saved cap across ladder changes until the player explicitly selects a replacement.</summary>
+	private void LoadManualFlightCapChoices(IReadOnlyList<double> multipliers)
+	{
+		_manualFlightSpeedCapLabel.Text = UiLocalization.Text("ui.pacing.settings.manual_flight_cap");
+		_manualFlightSpeedCapPicker.AccessibilityName = _manualFlightSpeedCapLabel.Text;
+		_manualFlightSpeedCapPicker.Clear();
+		double saved = _pacingSettingsOriginal.ManualFlightSpeedCap;
+		int selection = -1;
+		foreach (double multiplier in multipliers)
+		{
+			int index = _manualFlightSpeedCapPicker.ItemCount;
+			_manualFlightSpeedCapPicker.AddItem(UiLocalization.Text("ui.pacing.multiplier",
+				("speed", multiplier.ToString(UiLocalization.Culture))));
+			_manualFlightSpeedCapPicker.SetItemMetadata(index, multiplier);
+			if (multiplier == saved)
+				selection = index;
+		}
+
+		if (selection < 0)
+		{
+			selection = _manualFlightSpeedCapPicker.ItemCount;
+			_manualFlightSpeedCapPicker.AddItem(UiLocalization.Text("ui.pacing.settings.cap_unavailable",
+				("speed", saved.ToString(UiLocalization.Culture))));
+			_manualFlightSpeedCapPicker.SetItemMetadata(selection, saved);
+			_manualFlightSpeedCapPicker.SetItemDisabled(selection, true);
+			_pacingSettingsStatus.Text = UiLocalization.Text("ui.pacing.settings.cap_defaults");
+		}
+		_manualFlightSpeedCapPicker.Select(selection);
+	}
+
 	private static void AddPacingChoice(PacingSettingRow row, ApplicationEventPacingAction action, string label)
 	{
 		row.Picker.AddItem(label);
@@ -139,7 +181,8 @@ public partial class Main
 		try
 		{
 			CreatePreferenceStore().SavePacing(new PacingPreferenceSnapshot(
-				_pauseOnDialogueSetting.ButtonPressed, overrides));
+				_pauseOnDialogueSetting.ButtonPressed, overrides,
+				_manualFlightSpeedCapPicker.GetSelectedMetadata().AsDouble()));
 		}
 		catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
 		{

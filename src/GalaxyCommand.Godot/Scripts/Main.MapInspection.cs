@@ -79,6 +79,7 @@ public partial class Main
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         content.AddChild(_mapAnnouncement);
+        ConfigureManualFlightShipAction(content);
         ConfigureContactAction(content);
         if (!AccessibilityServer.IsSupported() && DisplayServer.GetName() != "headless")
             GD.PrintErr("The platform accessibility bridge is unavailable for the semantic map.");

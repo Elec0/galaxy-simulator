@@ -103,9 +103,10 @@ forward, reverse, and lateral acceleration values. Directional acceleration
 limits are derived from that value through deterministic policy. The exact
 derivation ratios remain to be selected.
 
-All-direction precision thrust does not remove heading as authoritative state
-and does not imply arcade-style direct piloting. Movement remains the result of
-orders and deterministic authoritative planning.
+Heading remains authoritative for all-direction precision thrust. Navigation
+orders use deterministic authoritative planning, and
+[manual flight](../direction/player-experience.md#manual-flight) uses the same
+ship capabilities for player-directed motion.
 
 ### Simplified kinematics and passive drag
 

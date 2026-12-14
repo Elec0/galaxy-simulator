@@ -255,6 +255,15 @@ public partial class GalaxyMap : Control
 		QueueRedraw();
 	}
 
+	/// <summary>Frames flight motion without changing inspection, command selection, or view callbacks.</summary>
+	internal void CenterFlightCamera(SystemPosition position)
+	{
+		_scale = MapScale.System;
+		_systemContext = position.SystemId;
+		_systemCamera = (position.Position.X.Units, -(decimal)position.Position.Y.Units);
+		QueueRedraw();
+	}
+
 	// Godot declares this override parameter as `event`; preserving that external
 	// metadata name is required by CA1725 even though it needs C# escaping.
 	/// <summary>Routes selection and movement through separate pointer buttons while retaining local zoom and pan.</summary>

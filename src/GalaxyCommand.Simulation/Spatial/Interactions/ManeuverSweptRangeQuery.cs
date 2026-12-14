@@ -123,11 +123,11 @@ public static class ManeuverSweptRangeQuery
 
         internal InteractionPhaseCurve CurveAt(SimulationTime time) => _curves.Last(curve => curve.StartsAt <= time);
 
-        /// <summary>Materializes only actual kinematic boundaries, retaining exact curves at other instants.</summary>
+        /// <summary>Materializes rounded motion boundaries. Manual sampling retains its exact fractional curve.</summary>
         internal InteractionPhaseCurve InstantAt(SimulationTime time) =>
             _plan is not null && _boundaries.Contains(time)
                 ? InteractionPhaseCurve.Fixed(_plan.StateAt(time).Position, time, time)
-                : _controlled is not null && time == EndsAt
+                : _controlled is { StartRemainder: null } && time == EndsAt
                     ? InteractionPhaseCurve.Fixed(_controlled.StateAt(time).Position, time, time)
                     : CurveAt(time);
     }

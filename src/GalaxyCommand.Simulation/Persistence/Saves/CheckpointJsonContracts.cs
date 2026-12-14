@@ -118,7 +118,9 @@ internal static class CheckpointJsonContracts
         codec.Scalar<ActorControlRevision>("Value");
         codec.Scalar<ActorOverrideReasonId>("Value");
         codec.Object<AlignedSubCruisePlanSelection>(["Kind", "SettledState", "ImmediateBrakingPlan", "TriangularPlan", "CappedSpeedPlan"]);
-        codec.Object<AnalyticManeuverSegment>(["StartsAt", "EndsAt", "Start", "Acceleration", "AngularRate"]);
+        codec.Object<AnalyticManeuverSegment>(["StartsAt", "EndsAt", "Start", "Acceleration", "AngularRate"],
+            omittableExtraMembers: ["StartRemainder"]);
+        codec.Object<PreciseManeuverRemainder>(["PositionX", "PositionY", "VelocityX", "VelocityY", "Heading"]);
         codec.Object<AssignStationBuilderCommand>(["RequestingPrincipal", "Station", "Project", "ExpectedStationRevision", "BuilderShip", "ExpectedControlRevision"]);
         codec.Object<AssignStationModuleBuilderCommand>(["RequestingPrincipal", "Station", "ExpectedStationRevision", "Project", "BuilderModule"]);
         codec.Object<BeginScriptedOverrideCommand>(["ShipId", "Reason", "ExpectedRevision"]);
@@ -301,7 +303,9 @@ internal static class CheckpointJsonContracts
         codec.Object<GameFactStoreCheckpoint>(["Capacity", "Sequences", "RetainedFacts"]);
         codec.Object<GameplayCommandEnvelope>(["Sequence", "SubmittedAt", "Source", "Command"]);
         codec.Object<GameSessionCheckpoint>(["Engine", "RuntimePolicies", "WorldTopology", "Movement", "Control", "Orders", "Lifecycle", "Relationships", "Economy", "Random", "Facts", "CommandAdmission", "InventoryCommit", "SpatialInteractions", "PlayerObservation", "Cargo", "CargoCollectionAttempts", "CargoCollectionTargets", "Stations", "StationTargetContinuation", "Dialogue"],
-            omittableExtraMembers: ["AutonomousCargoSelection"]);
+            omittableExtraMembers: ["AutonomousCargoSelection", "ManualFlight"]);
+        codec.Object<ManualFlightCheckpoint>(["ShipId", "Mode", "TargetVelocityMillimetersPerSecond", "FullStop"]);
+        codec.Enum<ManualFlightMode>([("momentary", ManualFlightMode.Momentary), ("throttle", ManualFlightMode.Throttle)]);
         codec.Object<IdSequenceCheckpoint>(["NextValue"]);
         codec.Object<InitialStationModuleSetup>(["Id", "DefinitionKey", "Enabled", "FacilityId"]);
         codec.Object<InitialStationSetup>(["EntityId", "Id", "InventoryId", "PrincipalId", "DefinitionKey", "Position", "Modules", "CreatedAt"]);
@@ -361,6 +365,10 @@ internal static class CheckpointJsonContracts
         codec.Object<MaterializationPolicyCheckpoint>(["FacilityId", "PrincipalId", "SystemId", "X", "Y", "BaseControllerKind", "BaseControllerId", "InitialOrderPolicy", "AllowedDesignIds"]);
         codec.Scalar<MotionId>("Value");
         codec.Object<MoveShipCommand>(["ShipId", "Destination", "Placement", "RequestedHeading"]);
+        codec.Object<TakeManualFlightControlCommand>(["ShipId"]);
+        codec.Object<ReleaseManualFlightControlCommand>(["ShipId"]);
+        codec.Object<SetManualFlightModeCommand>(["ShipId", "Mode"]);
+        codec.Object<SetManualFlightInputCommand>(["ShipId", "InputBits"]);
         codec.Object<MoveShipGroupCommand>(["ShipIds", "Destination"]);
         codec.Object<MovingAlignedTerminalManeuverPlan>(["Destination", "RequestedHeading", "TranslationPlan", "FinalTurnPlan"]);
         codec.Object<NavigationDestination.Entity>(["EntityId"]);
@@ -719,6 +727,10 @@ internal static class CheckpointJsonContracts
             ("enqueue-station-ship", typeof(EnqueueStationShipCommand)),
             ("move-ship", typeof(MoveShipCommand)),
             ("move-ship-group", typeof(MoveShipGroupCommand)),
+            ("take-manual-flight-control", typeof(TakeManualFlightControlCommand)),
+            ("release-manual-flight-control", typeof(ReleaseManualFlightControlCommand)),
+            ("set-manual-flight-mode", typeof(SetManualFlightModeCommand)),
+            ("set-manual-flight-input", typeof(SetManualFlightInputCommand)),
             ("pickup-sensor", typeof(PickupSensorCommand)),
             ("release-station-builder", typeof(ReleaseStationBuilderCommand)),
             ("release-station-module-builder", typeof(ReleaseStationModuleBuilderCommand)),
@@ -1009,6 +1021,7 @@ internal static class CheckpointJsonContracts
             ("target-removed", LocalMotionEndReason.TargetRemoved),
             ("action-completed", LocalMotionEndReason.ActionCompleted),
             ("action-failed", LocalMotionEndReason.ActionFailed),
+            ("suspended-by-manual-flight", LocalMotionEndReason.SuspendedByManualFlight),
         ]);
         codec.Enum<ManeuverDecelerationKind>([
             ("passive-drag", ManeuverDecelerationKind.PassiveDrag),
@@ -1122,6 +1135,8 @@ internal static class CheckpointJsonContracts
             ("action-identifier-exhausted", ShipOrderReason.ActionIdentifierExhausted),
             ("action-actor-removed", ShipOrderReason.ActionActorRemoved),
             ("collecting-cargo", ShipOrderReason.CollectingCargo),
+            ("suspended-by-manual-flight", ShipOrderReason.SuspendedByManualFlight),
+            ("resuming-after-manual-flight", ShipOrderReason.ResumingAfterManualFlight),
         ]);
         codec.Enum<ShipOrderStatus>([
             ("queued", ShipOrderStatus.Queued),

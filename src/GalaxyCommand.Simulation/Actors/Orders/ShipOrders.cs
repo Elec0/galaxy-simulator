@@ -43,6 +43,8 @@ public enum ShipOrderReason
     ActionIdentifierExhausted,
     ActionActorRemoved,
     CollectingCargo,
+    SuspendedByManualFlight,
+    ResumingAfterManualFlight,
 }
 
 public sealed record ShipOrderSnapshot(
@@ -477,7 +479,8 @@ internal sealed partial class ShipOrderCoordinator
 
     internal void BeginOverride(
         ShipId shipId,
-        ICollection<ShipOrderTransition> transitions)
+        ICollection<ShipOrderTransition> transitions,
+        ShipOrderReason reason = ShipOrderReason.SuspendedByScriptedOverride)
     {
         ArgumentNullException.ThrowIfNull(transitions);
         ActorOrders actor = GetRequired(shipId);
@@ -492,7 +495,7 @@ internal sealed partial class ShipOrderCoordinator
                 shipId,
                 active,
                 ShipOrderStatus.Suspended,
-                ShipOrderReason.SuspendedByScriptedOverride,
+                reason,
                 transitions);
             active.Plan = null;
             active.NextLegIndex = 0;
@@ -506,7 +509,8 @@ internal sealed partial class ShipOrderCoordinator
     internal ShipOrder? EndOverride(
         ShipId shipId,
         ScriptedOverrideReleasePolicy releasePolicy,
-        ICollection<ShipOrderTransition> transitions)
+        ICollection<ShipOrderTransition> transitions,
+        ShipOrderReason resumeReason = ShipOrderReason.ResumingAfterScriptedOverride)
     {
         ArgumentNullException.ThrowIfNull(transitions);
         ActorOrders actor = GetRequired(shipId);
@@ -540,11 +544,30 @@ internal sealed partial class ShipOrderCoordinator
                 shipId,
                 suspended,
                 ShipOrderStatus.Active,
-                ShipOrderReason.ResumingAfterScriptedOverride,
+                resumeReason,
                 transitions);
         }
 
         return actor.Base.Active;
+    }
+
+    /// <summary>Edits the retained base work without making any order executable during manual flight.</summary>
+    internal void PlaceManualFlightOrder(ShipId shipId, ShipOrder order, OrderPlacement placement,
+        ICollection<ShipOrderTransition> transitions)
+    {
+        WorkSet work = GetRequired(shipId).Base;
+        if (placement == OrderPlacement.ReplaceAll)
+            CancelWork(shipId, work, ShipOrderReason.ReplacedByCommand, transitions);
+
+        if (work.Active is null)
+        {
+            work.Active = order;
+            Transition(shipId, order, ShipOrderStatus.Suspended, ShipOrderReason.SuspendedByManualFlight, transitions);
+            return;
+        }
+
+        work.Queue.Add(order);
+        Transition(shipId, order, ShipOrderStatus.Queued, ShipOrderReason.QueuedBehindActiveOrder, transitions);
     }
 
     internal IReadOnlyList<TargetedShipOrder> PrepareTargetRemoval(
@@ -1067,12 +1090,12 @@ internal sealed partial class ShipOrderCoordinator
                 reason == ShipOrderReason.QueuedBehindActiveOrder,
             ShipOrderStatus.Active =>
                 reason is ShipOrderReason.MovingToDestination
-                    or ShipOrderReason.ResumingAfterScriptedOverride or ShipOrderReason.AwaitingActionExecution
+                    or ShipOrderReason.ResumingAfterScriptedOverride or ShipOrderReason.ResumingAfterManualFlight or ShipOrderReason.AwaitingActionExecution
                     or ShipOrderReason.CollectingCargo,
             ShipOrderStatus.Waiting =>
                 reason == ShipOrderReason.WaitingForConnectorTransitCompletion,
             ShipOrderStatus.Suspended =>
-                reason == ShipOrderReason.SuspendedByScriptedOverride,
+                reason is ShipOrderReason.SuspendedByScriptedOverride or ShipOrderReason.SuspendedByManualFlight,
             ShipOrderStatus.Completed =>
                 reason is ShipOrderReason.DestinationReached or ShipOrderReason.ActionCompleted,
             ShipOrderStatus.Cancelled =>

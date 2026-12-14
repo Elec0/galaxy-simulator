@@ -14,10 +14,12 @@ internal sealed record PacingPreferenceSnapshot
 		bool PauseWhenResponseRequiredDialogueOpens,
 		IReadOnlyDictionary<
 			ApplicationPacingEventCategoryId,
-			ApplicationEventPacingAction> eventPacingOverrides)
+			ApplicationEventPacingAction> eventPacingOverrides,
+		double manualFlightSpeedCap = 1d)
 	{
 		ArgumentNullException.ThrowIfNull(eventPacingOverrides);
 		this.PauseWhenResponseRequiredDialogueOpens = PauseWhenResponseRequiredDialogueOpens;
+		ManualFlightSpeedCap = manualFlightSpeedCap;
 		EventPacingOverrides = new ReadOnlyDictionary<
 			ApplicationPacingEventCategoryId,
 			ApplicationEventPacingAction>(
@@ -27,6 +29,7 @@ internal sealed record PacingPreferenceSnapshot
 	}
 
 	internal bool PauseWhenResponseRequiredDialogueOpens { get; }
+	internal double ManualFlightSpeedCap { get; }
 
 	internal IReadOnlyDictionary<
 		ApplicationPacingEventCategoryId,
@@ -276,7 +279,8 @@ internal sealed class DeviceLocalPreferenceStore
 				pacing.EventPacingOverrides
 					.OrderBy(entry => entry.Key.Value, StringComparer.Ordinal)
 					.Select(entry => ToDocument(entry.Key, entry.Value))
-					.ToArray()))
+					.ToArray(),
+				pacing.ManualFlightSpeedCap))
 		{
 			OtherCategories = otherCategories.ToDictionary(
 				entry => entry.Key,
@@ -315,7 +319,8 @@ internal sealed class DeviceLocalPreferenceStore
 				pacing.PauseWhenResponseRequiredDialogueOpens,
 				pacing.EventPacingOverrides.ToDictionary(
 					entry => new ApplicationPacingEventCategoryId(entry.Category),
-					entry => ToAction(entry))),
+					entry => ToAction(entry)),
+				pacing.ManualFlightSpeedCap ?? 1d),
 			document.OtherCategories?.TryGetValue(AutosaveCategory, out JsonElement autosave) == true
 				? ReadAutosave(autosave)
 				: AutosavePreferences.Defaults,
@@ -453,7 +458,8 @@ internal sealed class DeviceLocalPreferenceStore
 
 	private sealed record PacingPreferenceDocument(
 		bool PauseWhenResponseRequiredDialogueOpens,
-		IReadOnlyList<EventPacingOverrideDocument> EventPacingOverrides);
+		IReadOnlyList<EventPacingOverrideDocument> EventPacingOverrides,
+		double? ManualFlightSpeedCap);
 
 	[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 	private sealed record AutosavePreferenceDocument(

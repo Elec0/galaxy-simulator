@@ -13,6 +13,7 @@ public enum LocalMotionEndReason
     TargetRemoved,
     ActionCompleted,
     ActionFailed,
+    SuspendedByManualFlight,
 }
 
 public sealed record ShipLocalMotionStartedFact : GameFact

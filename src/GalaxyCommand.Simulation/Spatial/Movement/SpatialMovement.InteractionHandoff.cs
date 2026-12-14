@@ -13,7 +13,19 @@ public sealed partial class SpatialMovement
     /// </summary>
     public bool TryHandoffInteractionMotions<TEvent>(IEnumerable<InteractionMotionRequest> requests,
         InteractionMotionOwner owner, SimulationTime now, EventAgenda<TEvent> agenda,
-        Func<SpatialMovementEvent, TEvent> wrapEvent)
+        Func<SpatialMovementEvent, TEvent> wrapEvent) =>
+        TryHandoffInteractionMotions(requests, owner, now, agenda, wrapEvent, stopAtStart: false);
+
+    /// <summary>Commits a stationary boundary stop without changing the prepared position or heading.</summary>
+    internal bool TryHandoffStoppedInteractionMotion<TEvent>(InteractionMotionRequest request,
+        InteractionMotionOwner owner, SimulationTime now, EventAgenda<TEvent> agenda,
+        Func<SpatialMovementEvent, TEvent> wrapEvent) =>
+        TryHandoffInteractionMotions([request], owner, now, agenda, wrapEvent, stopAtStart: true);
+
+    /// <summary>Preflights the complete interval batch and keeps a boundary stop inside the same exclusive commit.</summary>
+    private bool TryHandoffInteractionMotions<TEvent>(IEnumerable<InteractionMotionRequest> requests,
+        InteractionMotionOwner owner, SimulationTime now, EventAgenda<TEvent> agenda,
+        Func<SpatialMovementEvent, TEvent> wrapEvent, bool stopAtStart)
     {
         ArgumentNullException.ThrowIfNull(requests);
         ArgumentNullException.ThrowIfNull(agenda);
@@ -43,14 +55,14 @@ public sealed partial class SpatialMovement
             if (actor.State is not ShipSpatialState.AnalyticManeuver analytic)
             {
                 PreparedInteractionMotion? direct = PrepareInteractionMotion(request.ShipId, owner,
-                    request.Interval, request.ExpectedRevision, now);
+                    request.Interval, request.ExpectedRevision, now, stopAtStart);
                 if (direct is null) return false;
                 prepared.Add(new PreparedInteractionHandoff<TEvent>(direct, null, null));
                 continue;
             }
 
             ManeuverInterruption interruption = analytic.Maneuver.PrepareInterruption(now, agenda.CurrentTime);
-            ValidateInteractionInterval(request.Interval, interruption.MaterializedState, now);
+            ValidateInteractionInterval(request.Interval, interruption.MaterializedState, now, stopAtStart);
             // Retain the counters of separate interruption then entry, but expose
             // only the final state. Capacity for both transitions is checked now.
             var motion = new PreparedInteractionMotion(request.ShipId, actor, request.ExpectedRevision,

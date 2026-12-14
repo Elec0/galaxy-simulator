@@ -59,8 +59,11 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     {
         SimulationTime start = CurrentTime;
         long events = _engine.RunUntil(CurrentTime).EventsProcessed;
+        CompleteManualBoundaryIfDue();
         while (!ShouldStop && CurrentTime < target)
         {
+            RenewManualFlightIfDue();
+            if (ShouldStop) break;
             SimulationTime through = target;
             if (NextControlledMotionBoundary() is { } end)
             {
@@ -76,6 +79,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                 through = cargoCoverage;
             }
             events = checked(events + _engine.RunUntil(through).EventsProcessed);
+            CompleteManualBoundaryIfDue();
             // RunUntil can advance to a derived observation boundary without an
             // agenda event. Join evidence there after all due physical work.
             ObservationTimestampCompleted?.Invoke();

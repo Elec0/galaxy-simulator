@@ -80,16 +80,19 @@ public static class AnalyticSweptRangeQuery
 
     private static ScaledCurve CurveAt(AnalyticManeuverSegment motion, ulong start) => new(
         Component(motion.Start.Position.Position.X.Units, motion.Start.Velocity.MillimetersPerSecondX,
-            motion.Acceleration.MillimetersPerSecondSquaredX, start - motion.StartsAt.Milliseconds),
+            motion.Acceleration.MillimetersPerSecondSquaredX, start - motion.StartsAt.Milliseconds,
+            motion.StartRemainder?.PositionX ?? 0, motion.StartRemainder?.VelocityX ?? 0),
         Component(motion.Start.Position.Position.Y.Units, motion.Start.Velocity.MillimetersPerSecondY,
-            motion.Acceleration.MillimetersPerSecondSquaredY, start - motion.StartsAt.Milliseconds));
+            motion.Acceleration.MillimetersPerSecondSquaredY, start - motion.StartsAt.Milliseconds,
+            motion.StartRemainder?.PositionY ?? 0, motion.StartRemainder?.VelocityY ?? 0));
 
-    private static BigInteger[] Component(long position, long velocity, long acceleration, ulong elapsed)
+    private static BigInteger[] Component(long position, long velocity, long acceleration, ulong elapsed,
+        long positionRemainder = 0, long velocityRemainder = 0)
     {
         BigInteger time = elapsed;
         BigInteger rate = acceleration;
-        BigInteger speed = (BigInteger)velocity * 2_000;
-        return [(BigInteger)position * PositionDenominator + speed * time + rate * time * time,
+        BigInteger speed = ((BigInteger)velocity * PreciseManeuverRemainder.RateScale + velocityRemainder) * 2;
+        return [(BigInteger)position * PositionDenominator + positionRemainder + speed * time + rate * time * time,
             speed + 2 * rate * time, rate];
     }
 

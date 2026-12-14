@@ -73,6 +73,7 @@ public partial class Main : Node
 		_pacingPreferences = ApplicationPacingPreferences.Load(
 			CreatePreferenceStore(),
 			_pacing);
+		_pacing.SetManualFlightSpeedCap(_pacingPreferences.ManualFlightSpeedCap);
 		_eventPacingInbox = new ApplicationEventPacingInbox(
 			new ApplicationEventPacingController(
 				_pacing,
@@ -119,6 +120,7 @@ public partial class Main : Node
 		_map.ViewChanged += OnMapViewChanged;
 		_map.DestinationRequested += OnDestinationRequested;
 		ConfigureCargoControls();
+		ConfigureManualFlight();
 		ConfigureDialogueControls();
 		ConfigureSessionSaveControls();
 		Button menu = GetNode<Button>("Interface/Header/Content/ViewControls/GameMenu");
@@ -150,13 +152,16 @@ public partial class Main : Node
 			{
 				// Manual pacing input at this checkpoint overrides automatic event responses.
 				ApplyPendingEventPacing();
+				SynchronizeManualFlightBoundary();
 				DrainBufferedInput();
 				if (pauseForLeave) _pacing.Pause();
+				SynchronizeManualFlightBoundary();
 				SimulationTime target = elapsed is { } step
 					? _pacing.Advance(_session.CurrentTime, step) : _session.CurrentTime;
 				_session.AdvanceTo(target);
 				if (_session.IsHealthy)
 				{
+					SynchronizeManualFlightBoundary();
 					RefreshPresentation();
 					return true;
 				}
@@ -283,12 +288,18 @@ public partial class Main : Node
 						_cargoResultText = record.Result.Status == CommandResultStatus.Accepted
 							? UiLocalization.Text("ui.cargo.accepted")
 							: UiLocalization.Text("ui.cargo.rejected", ("code", record.Result.RejectionCode?.Value ?? ""));
+					SynchronizeManualFlightBoundary();
 					break;
 				case BufferedApplicationInput.Pacing pacing:
 					pacing.Action.Apply(_pacing);
+					SynchronizeManualFlightBoundary();
 					break;
 				case BufferedApplicationInput.DialoguePresentation dialogue:
 					ApplyDialoguePresentationAction(dialogue.Action);
+					SynchronizeManualFlightBoundary();
+					break;
+				case BufferedApplicationInput.ManualFlightKey flightKey:
+					ApplyManualFlightKey(flightKey.Ship, flightKey.Key, flightKey.Pressed);
 					break;
 				default:
 					throw new InvalidOperationException(
@@ -343,10 +354,16 @@ public partial class Main : Node
 	private void RefreshPacingControls()
 	{
 		ApplicationPacingViewState pacing = ApplicationPacingViewState.Create(_pacing);
-		_pacingState.Text = UiLocalization.Text(pacing.IsPaused ? "ui.pacing.paused" : "ui.pacing.running",
-			("speed", pacing.SelectedSpeedMultiplier.ToString(UiLocalization.Culture)));
+		string selected = pacing.SelectedSpeedMultiplier.ToString(UiLocalization.Culture);
+		double effective = _pacing.EffectiveSpeedMultiplier;
+		_pacingState.Text = pacing.IsPaused
+			? UiLocalization.Text("ui.pacing.paused", ("speed", selected))
+			: effective < pacing.SelectedSpeedMultiplier
+				? UiLocalization.Text("ui.flight.pacing_capped", ("speed", effective.ToString(UiLocalization.Culture)),
+					("selected", selected))
+				: UiLocalization.Text("ui.pacing.running", ("speed", selected));
 		_pauseOrResume.Text = UiLocalization.Text(pacing.IsPaused ? "ui.pacing.resume" : "ui.pacing.pause");
-		int warnings = _pacingPreferences.EventPacing.Warnings.Count;
+		int warnings = _pacingPreferences.UnavailableSpeedCapCount;
 		_pacingConfiguration.Text = _pacingPreferences.StoreLoadFailure is not null
 			? UiLocalization.Text("ui.pacing.defaulted")
 			: warnings == 0 ? string.Empty : UiLocalization.Text("ui.pacing.cap_fallback", ("count", warnings));
@@ -385,6 +402,7 @@ public partial class Main : Node
 				_map.SelectedInspectionIds.Where(identity => identity.IsEntity).Select(identity => new EntityId(identity.Value)),
 				focusedEntity));
 		_map.Display(_presentation);
+		RefreshManualFlightPanel();
 		_cargoCollectedThisRefresh = false;
 		ConsumeFacts(_presentation.Facts);
 		RefreshDialogueControls(_presentation.Facts);
@@ -468,10 +486,14 @@ public partial class Main : Node
 				? UiLocalization.Text("ui.map.inspect_ship_transit", ("connector", transit.ConnectionId.Value),
 					("time", FormatTime(transit.ArrivesAt)))
 				: UiLocalization.Text("ui.map.inspect_no_position");
-		string order = ship.OwnedDetail?.CurrentOrder is { } current
-			? UiLocalization.Text("ui.map.inspect_order", ("status", OrderStatus(current.Status)),
-				("destination", DescribeDestination(current.Destination)))
-			: UiLocalization.Text(ship.OwnedDetail is null ? "ui.map.inspect_ship_contact" : "ui.map.inspect_ship_idle");
+		string order = ship.OwnedDetail switch
+		{
+			{ CurrentOrder: { } current } => UiLocalization.Text("ui.map.inspect_order", ("status", OrderStatus(current.Status)),
+				("destination", DescribeDestination(current.Destination))),
+			{ SuspendedOrders.Count: > 0 } owned => UiLocalization.Text("ui.flight.suspended_orders", ("count", owned.SuspendedOrders.Count)),
+			null => UiLocalization.Text("ui.map.inspect_ship_contact"),
+			_ => UiLocalization.Text("ui.map.inspect_ship_idle"),
+		};
 		return UiLocalization.Text("ui.map.inspect_ship", ("id", ship.Id.Value), ("spatial", spatial), ("order", order));
 	}
 

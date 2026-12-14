@@ -8,6 +8,36 @@ public sealed class ApplicationPacingPreferencesTests : IDisposable
         Path.GetTempPath(),
         $"galaxy-command-pacing-preferences-{Guid.NewGuid():N}");
 
+    [Theory]
+    [InlineData(2d, 2d)]
+    [InlineData(10d, 1d)]
+    public void ManualFlightCapResolvesAgainstTheCurrentLadder(double savedCap, double expectedCap)
+    {
+        Directory.CreateDirectory(_directory);
+        var store = new DeviceLocalPreferenceStore(_directory);
+        File.WriteAllText(Path.Combine(_directory, "preferences.json"), FormattableString.Invariant($$"""
+            {
+              "format": "galaxy-command-device-preferences",
+              "schemaVersion": 1,
+              "pacing": {
+                "pauseWhenResponseRequiredDialogueOpens": true,
+                "eventPacingOverrides": [],
+                "manualFlightSpeedCap": {{savedCap}}
+              }
+            }
+            """));
+
+        ApplicationPacingPreferenceState state = ApplicationPacingPreferences.Load(
+            store, new ApplicationPacingController([1d, 2d, 5d]));
+
+        Assert.Null(state.StoreLoadFailure);
+        Assert.Equal(expectedCap, state.ManualFlightSpeedCap);
+        Assert.Equal(savedCap != expectedCap, state.ManualFlightSpeedCapUnavailable);
+
+        store.SavePacing(store.Load().Pacing);
+        Assert.Equal(savedCap, store.Load().Pacing.ManualFlightSpeedCap);
+    }
+
     [Fact]
     public void LoadUsesStoredDialoguePreferenceAndSafelyFallsBackForAnUnavailableCap()
     {

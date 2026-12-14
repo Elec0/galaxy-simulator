@@ -40,6 +40,10 @@ internal sealed class ApplicationInputBuffer
         _pending.Enqueue(new BufferedApplicationInput.DialoguePresentation(action));
     }
 
+    /// <summary>Captures a flight key edge in arrival order with pacing and control handoffs.</summary>
+    public void EnqueueManualFlightKey(ShipId ship, ManualFlightInput key, bool pressed) =>
+        _pending.Enqueue(new BufferedApplicationInput.ManualFlightKey(ship, key, pressed));
+
     /// <summary>
     /// Returns every captured input in FIFO order and clears the buffer so a
     /// later boundary cannot apply the same input twice.
@@ -71,6 +75,11 @@ internal abstract record BufferedApplicationInput
 
     internal sealed record DialoguePresentation(
         DialoguePresentationAction Action) : BufferedApplicationInput;
+
+    internal sealed record ManualFlightKey(
+        ShipId Ship,
+        ManualFlightInput Key,
+        bool Pressed) : BufferedApplicationInput;
 }
 
 /// <summary>One local foreground operation captured with its stable conversation identity.</summary>

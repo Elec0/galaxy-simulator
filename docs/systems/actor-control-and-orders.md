@@ -53,10 +53,10 @@ and persistence behavior.
 ## Accepted model at a glance
 
 Each actor has one persistent base controller. It may also have one temporary
-scripted override. The controller submits destination-oriented orders through
-the normal command boundary. The order coordinator owns the active order,
-queue, and lifecycle; navigation owns replaceable travel plans; movement owns
-only the currently executing physical leg.
+override for a script or for manual flight. The controller submits destination
+orders through the normal command boundary. The order coordinator owns the
+active order, queue, and lifecycle. Navigation owns replaceable travel plans,
+and movement owns the currently executing physical motion.
 
 ```mermaid
 flowchart LR
@@ -65,15 +65,17 @@ flowchart LR
     script["Temporary scripted override"]
     control["Actor control state<br/>base plus optional override"]
     commands["Gameplay command boundary"]
+    flight["Manual flight input"]
     orders["Order coordinator<br/>active, queued, suspended"]
     planner["Navigation planner<br/>read-only plan"]
-    movement["Movement owner<br/>current leg"]
+    movement["Movement owner<br/>physical motion"]
     facts["Semantic facts<br/>TASK-008"]
 
     player --> control
     autonomy --> control
     script --> control
     control --> commands --> orders
+    commands --> flight --> movement
     orders --> planner --> orders
     orders --> movement
     orders -.-> facts
@@ -88,7 +90,7 @@ the actor, move the actor directly, or bypass normal validation.
 | Term | Meaning |
 | --- | --- |
 | Base controller | The persistent player or autonomous controller that normally directs an actor |
-| Temporary override | A bounded scripted takeover that temporarily replaces the base controller |
+| Temporary override | A scripted takeover or manual-flight session that temporarily replaces the base controller |
 | Active controller | The override when one exists; otherwise the base controller |
 | Order | Stable gameplay intent with identity, source, lifecycle, and type-specific payload |
 | Active order | The one order currently being evaluated or executed for an actor |
@@ -214,6 +216,13 @@ stale work when control returns.
 
 Nesting, override priority, and multiple simultaneous script claimants are
 deferred until a concrete narrative need justifies them.
+
+## Manual flight override
+
+Manual flight shares the single override slot and suspends the ship's existing
+work. While the player flies, movement is driven by flight inputs. Map move
+orders update the suspended work, which is revalidated and replanned from the
+ship's current state on release. See [Manual flight](../direction/player-experience.md#manual-flight).
 
 ## Order queue and placement
 

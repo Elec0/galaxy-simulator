@@ -28,6 +28,37 @@ public readonly record struct ShipKinematicState(
     ShipVelocity Velocity,
     ShipHeading Heading);
 
+/// <summary>Retains fractional fixed-point state across sampled manual flight intervals.</summary>
+internal readonly record struct PreciseManeuverRemainder
+{
+    internal const long PositionScale = 2_000_000_000;
+    internal const long RateScale = 1_000;
+
+    internal PreciseManeuverRemainder(long positionX, long positionY, long velocityX, long velocityY, long heading)
+    {
+        PositionX = Validate(positionX, PositionScale);
+        PositionY = Validate(positionY, PositionScale);
+        VelocityX = Validate(velocityX, RateScale);
+        VelocityY = Validate(velocityY, RateScale);
+        Heading = Validate(heading, RateScale);
+    }
+
+    internal long PositionX { get; }
+    internal long PositionY { get; }
+    internal long VelocityX { get; }
+    internal long VelocityY { get; }
+    internal long Heading { get; }
+    internal static PreciseManeuverRemainder Zero { get; } = new(0, 0, 0, 0, 0);
+
+    /// <summary>Rejects remainders that would exceed one half of a published unit.</summary>
+    private static long Validate(long value, long scale)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(value, -scale / 2);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, scale / 2);
+        return value;
+    }
+}
+
 /// <summary>
 /// One immutable bounded analytic segment with constant translational
 /// acceleration and angular rate.
@@ -70,11 +101,49 @@ public sealed record AnalyticManeuverSegment
 
     public ShipAngularRate AngularRate { get; }
 
+    internal PreciseManeuverRemainder? StartRemainder { get; init; }
+
     /// <summary>
     /// Evaluates this segment directly from its immutable start state. A time
     /// outside the committed segment is rejected rather than extrapolated.
     /// </summary>
     public ShipKinematicState StateAt(SimulationTime time)
+    {
+        if (StartRemainder is not null)
+            return EvaluatePrecise(time).State;
+
+        return ManeuverKinematics.Evaluate(Start, Acceleration, AngularRate, ElapsedAt(time));
+    }
+
+    /// <summary>Retains the exact fractional position and rates when a manual interval is replaced.</summary>
+    internal (ShipKinematicState State, PreciseManeuverRemainder Remainder) EvaluatePrecise(SimulationTime time)
+    {
+        SimulationDuration elapsed = ElapsedAt(time);
+        PreciseManeuverRemainder remainder = StartRemainder ?? PreciseManeuverRemainder.Zero;
+        if (elapsed == SimulationDuration.Zero) return (Start, remainder);
+
+        Int128 milliseconds = elapsed.Milliseconds;
+        (long X, long PositionX) = EvaluatePosition(Start.Position.Position.X.Units, Start.Velocity.MillimetersPerSecondX,
+            remainder.PositionX, remainder.VelocityX, Acceleration.MillimetersPerSecondSquaredX, milliseconds);
+        (long Y, long PositionY) = EvaluatePosition(Start.Position.Position.Y.Units, Start.Velocity.MillimetersPerSecondY,
+            remainder.PositionY, remainder.VelocityY, Acceleration.MillimetersPerSecondSquaredY, milliseconds);
+        (long vx, long velocityX) = Quantize((Int128)Start.Velocity.MillimetersPerSecondX * PreciseManeuverRemainder.RateScale
+            + remainder.VelocityX + Acceleration.MillimetersPerSecondSquaredX * milliseconds, PreciseManeuverRemainder.RateScale);
+        (long vy, long velocityY) = Quantize((Int128)Start.Velocity.MillimetersPerSecondY * PreciseManeuverRemainder.RateScale
+            + remainder.VelocityY + Acceleration.MillimetersPerSecondSquaredY * milliseconds, PreciseManeuverRemainder.RateScale);
+        Int128 revolution = ShipHeading.MillidegreesPerRevolution * PreciseManeuverRemainder.RateScale;
+        Int128 exactHeading = (Int128)Start.Heading.Millidegrees * PreciseManeuverRemainder.RateScale
+            + remainder.Heading + AngularRate.MillidegreesPerSecond * milliseconds;
+        // Canonicalize before rounding so a half-unit at the wrap keeps the same published heading after renewal.
+        Int128 canonicalHeading = (exactHeading % revolution + revolution) % revolution;
+        (long heading, long angleRemainder) = Quantize(canonicalHeading, PreciseManeuverRemainder.RateScale);
+        return (new ShipKinematicState(new SystemPosition(Start.Position.SystemId,
+            new SpatialPosition(new SpatialCoordinate(X), new SpatialCoordinate(Y))), new ShipVelocity(vx, vy),
+            new ShipHeading((uint)heading)), new PreciseManeuverRemainder(PositionX, PositionY, velocityX, velocityY, angleRemainder));
+    }
+
+    /// <summary>Validates the interval bound for both legacy and fractional evaluation.</summary>
+    private SimulationDuration ElapsedAt(SimulationTime time)
     {
         if (time < StartsAt || time > EndsAt)
         {
@@ -84,11 +153,20 @@ public sealed record AnalyticManeuverSegment
                 $"Maneuver time must be within {StartsAt.Milliseconds} through {EndsAt.Milliseconds} ms.");
         }
 
-        return ManeuverKinematics.Evaluate(
-            Start,
-            Acceleration,
-            AngularRate,
-            new SimulationDuration(time.Milliseconds - StartsAt.Milliseconds));
+        return new SimulationDuration(time.Milliseconds - StartsAt.Milliseconds);
+    }
+
+    /// <summary>Uses exact accumulated coordinates so repartitioning coasting cannot lose sub-meter travel.</summary>
+    private static (long Value, long Remainder) EvaluatePosition(long position, long velocity, long positionRemainder,
+        long velocityRemainder, long acceleration, Int128 milliseconds) => Quantize(checked(
+            (Int128)position * PreciseManeuverRemainder.PositionScale + positionRemainder
+            + ((Int128)velocity * PreciseManeuverRemainder.RateScale + velocityRemainder) * milliseconds * 2
+            + (Int128)acceleration * milliseconds * milliseconds), PreciseManeuverRemainder.PositionScale);
+
+    private static (long Value, long Remainder) Quantize(Int128 numerator, long scale)
+    {
+        long value = checked((long)ManeuverKinematics.RoundSignedRatio(numerator, (UInt128)scale));
+        return (value, checked((long)(numerator - (Int128)value * scale)));
     }
 }
 

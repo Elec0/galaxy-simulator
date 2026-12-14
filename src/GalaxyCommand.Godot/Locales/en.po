@@ -865,6 +865,9 @@ msgstr "Informational dialogue opens"
 msgid "ui.pacing.settings.combat"
 msgstr "Combat starts offscreen involving a player asset"
 
+msgid "ui.pacing.settings.manual_flight_cap"
+msgstr "Manual flight speed cap"
+
 msgid "ui.pacing.settings.ignore"
 msgstr "Ignore"
 
@@ -878,7 +881,7 @@ msgid "ui.pacing.settings.cap_unavailable"
 msgstr "Cap at {speed}x (unavailable)"
 
 msgid "ui.pacing.settings.cap_defaults"
-msgstr "One or more saved speed caps are unavailable. The affected events use their default actions."
+msgstr "One or more saved speed caps are unavailable. The affected settings use their defaults."
 
 msgid "ui.pacing.settings.speed_unavailable"
 msgstr "Couldn't read the configured speeds. Pacing settings changes are unavailable."
@@ -1341,3 +1344,54 @@ msgstr "Ship {ship} deployed {name}."
 
 msgid "ui.deployable.picked_up"
 msgstr "Ship {ship} picked up {name}."
+
+msgid "ui.flight.panel"
+msgstr "Manual flight"
+
+msgid "ui.flight.take"
+msgstr "Take Control"
+
+msgid "ui.flight.switch"
+msgstr "Switch Control"
+
+msgid "ui.flight.release"
+msgstr "Release Control"
+
+msgid "ui.flight.follow"
+msgstr "Follow piloted ship"
+
+msgid "ui.flight.use_throttle"
+msgstr "Use Throttle Mode"
+
+msgid "ui.flight.use_momentary"
+msgstr "Use Momentary Mode"
+
+msgid "ui.flight.status_momentary"
+msgstr "Piloting S{ship} · Momentary"
+
+msgid "ui.flight.status_throttle"
+msgstr "Piloting S{ship} · Throttle · {speed} m/s target"
+
+msgid "ui.flight.lost_removed"
+msgstr "Manual control ended because S{ship} is no longer available."
+
+msgid "ui.flight.lost_destroyed"
+msgstr "S{ship} was destroyed. Manual control ended."
+
+msgid "ui.flight.lost_ineligible"
+msgstr "S{ship} can no longer be flown manually."
+
+msgid "ui.flight.coordinate_limit"
+msgstr "S{ship} stopped at the system coordinate limit. Manual control is still active."
+
+msgid "ui.flight.pacing_capped"
+msgstr "Running {speed}x · {selected}x selected"
+
+msgid "ui.flight.keys_momentary"
+msgstr "W thrust, S brake or reverse, A/D turn, Q/E strafe"
+
+msgid "ui.flight.keys_throttle"
+msgstr "W/S adjust target speed, A/D turn, Q/E strafe, X full stop"
+
+msgid "ui.flight.suspended_orders"
+msgstr "Suspended orders: {count}"

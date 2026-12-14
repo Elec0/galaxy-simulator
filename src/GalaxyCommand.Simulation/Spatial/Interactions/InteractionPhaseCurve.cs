@@ -29,9 +29,11 @@ internal sealed class InteractionPhaseCurve
     internal static InteractionPhaseCurve From(AnalyticManeuverSegment segment) => new(
         segment.Start.Position.SystemId, segment.StartsAt, segment.EndsAt,
         Accelerating(segment.Start.Position.Position.X.Units, segment.Start.Velocity.MillimetersPerSecondX,
-            segment.Acceleration.MillimetersPerSecondSquaredX),
+            segment.Acceleration.MillimetersPerSecondSquaredX, segment.StartRemainder?.PositionX ?? 0,
+            segment.StartRemainder?.VelocityX ?? 0),
         Accelerating(segment.Start.Position.Position.Y.Units, segment.Start.Velocity.MillimetersPerSecondY,
-            segment.Acceleration.MillimetersPerSecondSquaredY), 2_000_000_000);
+            segment.Acceleration.MillimetersPerSecondSquaredY, segment.StartRemainder?.PositionY ?? 0,
+            segment.StartRemainder?.VelocityY ?? 0), PreciseManeuverRemainder.PositionScale);
 
     internal static InteractionPhaseCurve From(DecelerationManeuverSegment segment)
     {
@@ -57,8 +59,9 @@ internal sealed class InteractionPhaseCurve
     internal static InteractionPhaseCurve Fixed(SystemPosition position, SimulationTime start, SimulationTime end) => new(
         position.SystemId, start, end, [position.Position.X.Units, 0, 0], [position.Position.Y.Units, 0, 0], 1);
 
-    private static BigInteger[] Accelerating(long position, long velocity, long acceleration) =>
-        [(BigInteger)position * 2_000_000_000, (BigInteger)velocity * 2_000, acceleration];
+    private static BigInteger[] Accelerating(long position, long velocity, long acceleration, long positionRemainder,
+        long velocityRemainder) => [(BigInteger)position * PreciseManeuverRemainder.PositionScale + positionRemainder,
+        ((BigInteger)velocity * PreciseManeuverRemainder.RateScale + velocityRemainder) * 2, acceleration];
 
     private static BigInteger[] Braking(long position, long velocity, BigInteger speed, BigInteger rate, BigInteger denominator) =>
         [(BigInteger)position * denominator, (BigInteger)velocity * 2 * speed * 1_000, -(BigInteger)velocity * rate];

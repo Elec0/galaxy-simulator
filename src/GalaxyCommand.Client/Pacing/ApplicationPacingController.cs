@@ -16,6 +16,8 @@ public sealed class ApplicationPacingController
     private readonly double[] _runningSpeedMultipliers;
     private readonly ReadOnlyCollection<double> _readOnlyRunningSpeedMultipliers;
     private double _fractionalMilliseconds;
+    private double _manualFlightSpeedCap = 1d;
+    private bool _manualFlightActive;
     private bool _responseRequiredDialogueIsOpen;
     private bool _automaticDialoguePauseIsActive;
 
@@ -55,6 +57,26 @@ public sealed class ApplicationPacingController
     /// Gets the remembered running-speed multiplier, including while paused.
     /// </summary>
     public double SelectedSpeedMultiplier { get; private set; }
+
+    /// <summary>Gets the running speed after applying any active manual-flight ceiling.</summary>
+    public double EffectiveSpeedMultiplier => _manualFlightActive
+        ? Math.Min(SelectedSpeedMultiplier, _manualFlightSpeedCap)
+        : SelectedSpeedMultiplier;
+
+    /// <summary>Sets the manual-flight ceiling to a running preset on the active ladder.</summary>
+    public void SetManualFlightSpeedCap(double multiplier)
+    {
+        if (!_runningSpeedMultipliers.Contains(multiplier))
+        {
+            throw new ArgumentOutOfRangeException(nameof(multiplier), multiplier,
+                "The manual flight cap is not present in the configured speed ladder.");
+        }
+
+        _manualFlightSpeedCap = multiplier;
+    }
+
+    /// <summary>Applies or removes the manual-flight ceiling without changing the selected speed or pause.</summary>
+    public void SetManualFlightActive(bool active) => _manualFlightActive = active;
 
     /// <summary>
     /// Pauses local advancement while retaining the selected running speed for
@@ -176,7 +198,7 @@ public sealed class ApplicationPacingController
                 "The event pacing cap is not present in the configured speed ladder.");
         }
 
-        if (!IsPaused && SelectedSpeedMultiplier > multiplier)
+        if (!IsPaused && EffectiveSpeedMultiplier > multiplier)
         {
             SelectedSpeedMultiplier = multiplier;
             return true;
@@ -253,7 +275,7 @@ public sealed class ApplicationPacingController
         }
 
         double requestedMilliseconds =
-            _fractionalMilliseconds + elapsed.TotalMilliseconds * SelectedSpeedMultiplier;
+            _fractionalMilliseconds + elapsed.TotalMilliseconds * EffectiveSpeedMultiplier;
         if (!double.IsFinite(requestedMilliseconds) ||
             requestedMilliseconds > ulong.MaxValue - currentTime.Milliseconds)
         {

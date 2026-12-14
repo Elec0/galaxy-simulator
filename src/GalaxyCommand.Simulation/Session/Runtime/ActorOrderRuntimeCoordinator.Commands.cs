@@ -76,6 +76,12 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             proposal.Destination,
             proposal.RequestedHeading,
             proposal.Action);
+        if (IsManualFlightShip(proposal.ShipId))
+        {
+            _orders.PlaceManualFlightOrder(proposal.ShipId, order, proposal.Placement, transitions);
+            return;
+        }
+
         switch (proposal.Placement)
         {
             case OrderPlacement.ReplaceAll:
@@ -237,7 +243,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         CommandSource source,
         MoveShipCommand command)
     {
-        if (RejectIneligible(command.ShipId, source) is { } rejection)
+        if ((!IsManualFlightShip(command.ShipId) || source != _manualFlightPlayer)
+            && RejectIneligible(command.ShipId, source) is { } rejection)
         {
             return new MoveOrderEvaluation(null, rejection);
         }

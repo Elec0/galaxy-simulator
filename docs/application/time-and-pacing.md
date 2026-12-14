@@ -243,6 +243,11 @@ wall-clock time and computation delays create no simulation catch-up debt. If
 the computer cannot sustain the selected speed, simulation time advances more
 slowly without skipping work or changing authoritative outcomes.
 
+During [manual flight](../direction/player-experience.md#simulation-speed-during-manual-flight),
+the effective running speed is the lower of the selected speed and the player's
+flight cap. The cap applies while a ship is under manual control and leaves the
+selected speed and pause state intact.
+
 ### Configurable speed ladder
 
 The running-speed ladder is versioned game configuration that a mod may replace

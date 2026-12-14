@@ -99,6 +99,7 @@ public partial class Main
         if (_session is null || !IsProcessing() || CrossSurfaceModalVisible()) return;
         _crossMenuOpener = opener ?? GetViewport().GuiGetFocusOwner();
         if (!CompleteSessionBoundary()) return;
+        _manualFlightClearRequested = true;
         ReopenSessionMenu(_resumeMenuButton);
     }
 
@@ -359,6 +360,7 @@ public partial class Main
 
         if (_session is null || CrossSurfaceModalVisible() || _controllerDisconnectPending) return;
         if (HandleMapPointingInput(@event)) return;
+        if (CaptureManualFlightKey(@event)) return;
         // The placement draft consumes local cancel before Escape can open the session menu.
         if (_deployableInspector.IsPlacing && @event.IsActionPressed("ui_cancel"))
         {
@@ -397,7 +399,8 @@ public partial class Main
                 _input.EnqueuePacing(new ApplicationPacingAction.IncreaseSpeed());
                 break;
             case GameplayShortcutAction.Galaxy:
-                if (GetNode<Button>("Interface/Header/Content/ViewControls/Galaxy").Visible) _map.ShowGalaxy();
+                if (GetNode<Button>("Interface/Header/Content/ViewControls/Galaxy") is { Visible: true, Disabled: false })
+                    _map.ShowGalaxy();
                 break;
             case GameplayShortcutAction.Recenter:
                 _map.Recenter();
