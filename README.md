@@ -182,33 +182,54 @@ client can also be built and run with:
   --path src/GalaxyCommand.Godot
 ```
 
-Use a scratch Godot user directory for smoke tests, since they can complete
-first-launch setup and write local preferences. In a copy of the built Godot
-project, enable `application/config/use_custom_user_dir` and give
-`application/config/custom_user_dir_name` a unique name. Run the script against
-that copy to exercise preview selection, movement, and order cancellation:
+The test-only Phase 1 acceptance scenario runs through mining, transport,
+refining, component manufacturing, and construction of a persistent freighter.
+It checks material and logistics totals, facility-state timing, current
+shortages, structured records, and deterministic event and final-state
+fingerprints.
+
+### Godot tests
+
+Run the smoke suite for a quick check that Godot reaches Home, starts a game,
+and accepts a basic move. Run it from the repository root after importing and
+building the client. The runner uses a scratch project and test profile.
+
+```sh
+python3 tests/GalaxyCommand.Godot.Smoke/RunSmoke.py
+```
+
+Use `--godot /path/to/Godot` if the executable is outside your `PATH`.
+
+The [Godot integration suite](tests/GalaxyCommand.Godot.Integration) covers
+detailed regressions in order handling, save and restore, accessibility, and
+other client behavior. For example, the order-planning runner checks held
+simulation time, atomic group orders, and ordered replace-then-append behavior.
+
+```sh
+python3 tests/GalaxyCommand.Godot.Integration/RunOrderPlanningIntegration.py
+```
+
+For individual integration scripts, use a copy of the built project and a
+scratch Godot user directory. Enable `application/config/use_custom_user_dir`
+and give `application/config/custom_user_dir_name` a unique name in the copy.
+See each script's header for any additional arguments or fixtures. The map input
+regression runs against the copied preview.
 
 ```sh
 /Applications/Godot_mono.app/Contents/MacOS/Godot \
   --path /path/to/scratch/GalaxyCommand.Godot \
-  --script "$PWD/tests/GalaxyCommand.Godot.Smoke/MapInputBindings.gd"
+  --script "$PWD/tests/GalaxyCommand.Godot.Integration/MapInputBindings.gd"
 ```
 
-The dialogue smoke runner loads temporary conversation fixtures through the
+The dialogue integration runner loads temporary conversation fixtures through the
 production package path, exercises the native dock and pacing/locale handoffs,
-and captures viewport images for visual review:
+and captures viewport images for visual review.
 
 ```sh
-python3 tests/GalaxyCommand.Godot.Smoke/RunDialogueSmoke.py
+python3 tests/GalaxyCommand.Godot.Integration/RunDialogueIntegration.py
 ```
 
 It overlays only the copied development package in build output and restores
 those bytes afterward. Authored built-in and preview content remain unchanged.
 Use `--no-build` with an already imported and built Godot project, or `--output`
 to retain the native log and screenshots in a selected directory.
-
-The test-only Phase 1 acceptance scenario runs through mining, transport,
-refining, component manufacturing, and construction of a persistent freighter.
-It checks material and logistics totals, facility-state timing, current
-shortages, structured records, and deterministic event and final-state
-fingerprints.

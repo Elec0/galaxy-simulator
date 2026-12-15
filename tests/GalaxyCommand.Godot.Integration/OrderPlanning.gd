@@ -1,4 +1,4 @@
-# Run through RunOrderPlanningSmoke.py with an isolated eight-ship preview.
+# Run through RunOrderPlanningIntegration.py with an isolated eight-ship preview.
 extends SceneTree
 
 const VIEW_CONTROLS = "Interface/Header/Content/ViewControls/"

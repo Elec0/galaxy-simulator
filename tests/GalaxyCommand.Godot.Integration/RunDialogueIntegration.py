@@ -58,7 +58,7 @@ def main():
     arguments = parser.parse_args()
     repository = Path(__file__).resolve().parents[2]
     project = repository / "src/GalaxyCommand.Godot"
-    output = (arguments.output or Path(tempfile.mkdtemp(prefix="galaxy-dialogue-smoke-"))).resolve()
+    output = (arguments.output or Path(tempfile.mkdtemp(prefix="galaxy-dialogue-integration-"))).resolve()
     output.mkdir(parents=True, exist_ok=True)
     if not arguments.no_build:
         subprocess.run([arguments.godot, "--headless", "--editor", "--path", str(project), "--build-solutions", "--quit"],
@@ -78,9 +78,9 @@ def main():
                                  str(Path(__file__).with_name("DialogueInputBindings.gd")), "--", "--output-dir=" + str(output)],
                                 cwd=repository, env=os.environ.copy(), text=True, capture_output=True, timeout=120)
         log = result.stdout + result.stderr
-        (output / "native-smoke.log").write_text(log, encoding="utf-8")
+        (output / "native-integration.log").write_text(log, encoding="utf-8")
         print(log)
-        print("Dialogue smoke artifacts:", output)
+        print("Dialogue integration artifacts:", output)
         return result.returncode or (1 if "ERROR:" in log else 0)
     finally:
         copied_content.write_bytes(original)

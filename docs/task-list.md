@@ -1007,7 +1007,7 @@ the project-level **Near-term work** section above.
     reflect the selected scope.
   - Added a native preview input regression covering mouse routing, queued
     moves, right-click over another contact, and single/group cancellation.
-  - Context: [Preview bindings](../README.md#godot-graphics-client) · [Native input smoke](../tests/GalaxyCommand.Godot.Smoke/MapInputBindings.gd)
+  - Context: [Preview bindings](../README.md#godot-graphics-client) · [Native input integration test](../tests/GalaxyCommand.Godot.Integration/MapInputBindings.gd)
 
 - [x] **TASK-121: Keep preview navigation buttons clear of header text**
   - Moved the existing galaxy/system navigation hint from fixed canvas drawing

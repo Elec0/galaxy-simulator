@@ -574,7 +574,7 @@ Localized native controls expose the item, order placement, coordinates, and
 actions. Controls report input capture, while Activity shows committed
 deployment and pickup successes and the failure notices delivered by TASK-094.
 
-The [Godot smoke check](../../tests/GalaxyCommand.Godot.Smoke/DeployableControls.gd)
+The [Godot integration test](../../tests/GalaxyCommand.Godot.Integration/DeployableControls.gd)
 covers pointer and keyboard deployment, controller focus and activation,
 pickup, range and queue behavior, and draft cancellation and invalidation.
 It exercises the normal input path in the built-in game and development

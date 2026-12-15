@@ -571,9 +571,9 @@ a p95 near 15 ms and an atomic commit below 1 ms. The 240-ship case had a
 preparation p95 of about 19 to 22 ms and a commit of 1 to 4 ms. A single
 preparation call reached 135 ms in one run. Each comparison matched sampled
 motion and the complete fact stream. These measurements isolate session
-calls and do not include Godot presentation. The native smoke covers held
-time, responsive map and menus, atomic visibility, and deferred save and
-leave dialogs.
+calls and do not include Godot presentation. The native integration test
+covers held time, responsive map and menus, atomic visibility, and deferred
+save and leave dialogs.
 
 The independent-move regression uses the same eight-ship Godot preview. It
 queues one replacement and eight appends in a single frame. The prior path
@@ -585,7 +585,7 @@ Run both native cases from the repository root after building the Godot project.
 
 ```sh
 dotnet build src/GalaxyCommand.Godot
-python3 tests/GalaxyCommand.Godot.Smoke/RunOrderPlanningSmoke.py
+python3 tests/GalaxyCommand.Godot.Integration/RunOrderPlanningIntegration.py
 ```
 
 ### Group route workers

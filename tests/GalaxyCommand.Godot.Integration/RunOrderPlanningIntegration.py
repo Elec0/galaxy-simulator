@@ -17,7 +17,7 @@ def main():
     repository = Path(__file__).resolve().parents[2]
     original = (arguments.project or repository / "src/GalaxyCommand.Godot").resolve()
     script = Path(__file__).with_name("OrderPlanning.gd").resolve()
-    with tempfile.TemporaryDirectory(prefix="galaxy-order-planning-smoke-") as directory:
+    with tempfile.TemporaryDirectory(prefix="galaxy-order-planning-integration-") as directory:
         scratch = Path(directory)
         project = scratch / "project"
         shutil.copytree(original, project, ignore=shutil.ignore_patterns("bin", "obj", "*.sln", "*.csproj"))
@@ -32,7 +32,7 @@ def main():
         ]
         fixture.write_text(json.dumps(scenario), encoding="utf-8")
         (project / "override.cfg").write_text(
-            '[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="GalaxyCommandOrderPlanningSmoke"\n',
+            '[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="GalaxyCommandOrderPlanningIntegration"\n',
             encoding="utf-8",
         )
         return subprocess.run(
