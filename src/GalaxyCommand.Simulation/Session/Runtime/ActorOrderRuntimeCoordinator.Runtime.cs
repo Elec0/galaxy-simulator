@@ -247,10 +247,15 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                             shipId,
                             active.Id,
                             continuing.MotionId);
-                        _orders.BindMotion(
-                            shipId,
-                            active.Id,
-                            continuing.MotionId);
+                        if (active.LinkedMoveOrders.Count > 0 && _orders.NextLeg(shipId, active.Id) is null)
+                        {
+                            PromoteLinkedMove(shipId, active, waypointLeg, continuing, now, transitions);
+                            AddOrderTransitionProposals(transitions, factProposals);
+                        }
+                        else
+                        {
+                            _orders.BindMotion(shipId, active.Id, continuing.MotionId);
+                        }
                         factProposals.Add(WaypointArrivedProposal(
                             shipId,
                             continuing.MotionId.Value,
@@ -282,6 +287,15 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                             {
                                 throw new InvalidOperationException(
                                     $"Ship {maneuver.ShipId} completed orderless passive drag with an unrelated active order.");
+                            }
+
+                            if (completed.Plan.RadialCoastContinuation() is { } continuation)
+                            {
+                                // This is a forecast boundary, not the end of
+                                // coasting. Keep cargo and autonomous work waiting.
+                                CommitRadialCoast(maneuver.ShipId, continuation);
+                                continueOrders = false;
+                                break;
                             }
 
                             // Cargo may wait in range while the movement owner

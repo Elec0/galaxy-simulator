@@ -8,6 +8,8 @@ public sealed partial class ExecutableBoundedTerminalManeuverPlan
 {
     private readonly Func<SimulationTime, ShipKinematicState> stateAt;
     private readonly ExecutableManeuverPayload payload;
+    private readonly RadialCoastWindow? radialCoast;
+    private readonly RadialRouteSchedule? radialRoute;
 
     /// <summary>
     /// Freezes one complete phase projection and rejects gaps, overlap, or
@@ -20,13 +22,17 @@ public sealed partial class ExecutableBoundedTerminalManeuverPlan
         Func<SimulationTime, ShipKinematicState> stateAt,
         ExecutableManeuverPayload payload,
         IEnumerable<ManeuverScheduledPhase> phases,
-        IEnumerable<InteractionPhaseCurve> interactionCurves)
+        IEnumerable<InteractionPhaseCurve> interactionCurves,
+        RadialCoastWindow? radialCoast = null,
+        RadialRouteSchedule? radialRoute = null)
     {
         Kind = kind;
         StartsAt = startsAt;
         EndsAt = endsAt;
         this.stateAt = stateAt;
         this.payload = payload;
+        this.radialCoast = radialCoast;
+        this.radialRoute = radialRoute;
         ManeuverScheduledPhase[] phaseArray = phases.ToArray();
         if (phaseArray.Length == 0
             || phaseArray[0].StartsAt != startsAt
@@ -41,12 +47,22 @@ public sealed partial class ExecutableBoundedTerminalManeuverPlan
                 "An executable maneuver requires a complete contiguous phase schedule.");
         }
 
-        InteractionPhaseCurve[] curves = interactionCurves.ToArray();
-        if (curves.Length == 0 || curves[0].StartsAt != startsAt || curves[^1].EndsAt != endsAt ||
-            curves.Zip(curves.Skip(1), static (previous, next) => previous.EndsAt != next.StartsAt).Any(static gap => gap))
-            throw new InvalidOperationException("Interaction curves must cover the complete original kinematic plan.");
         Phases = Array.AsReadOnly(phaseArray);
-        InteractionCurves = Array.AsReadOnly(curves);
+        if (interactionCurves is SampledInteractionCurves sampled)
+        {
+            // The immutable radial schedule already proved contiguity before exposing its derived geometry.
+            if (sampled.Count == 0 || sampled.StartsAt(0) != startsAt || sampled.EndsAt(sampled.Count - 1) != endsAt)
+                throw new InvalidOperationException("Interaction curves must cover the complete original kinematic plan.");
+            InteractionCurves = sampled;
+        }
+        else
+        {
+            InteractionPhaseCurve[] curves = interactionCurves.ToArray();
+            if (curves.Length == 0 || curves[0].StartsAt != startsAt || curves[^1].EndsAt != endsAt ||
+                curves.Zip(curves.Skip(1), static (previous, next) => previous.EndsAt != next.StartsAt).Any(static gap => gap))
+                throw new InvalidOperationException("Interaction curves must cover the complete original kinematic plan.");
+            InteractionCurves = Array.AsReadOnly(curves);
+        }
     }
 
     public BoundedTerminalPlanKind Kind { get; }
@@ -59,6 +75,40 @@ public sealed partial class ExecutableBoundedTerminalManeuverPlan
 
     /// <summary>Original immutable geometry, independent of inserted observable schedule boundaries.</summary>
     internal IReadOnlyList<InteractionPhaseCurve> InteractionCurves { get; }
+
+    internal SimulationTime InteractionCurveStartsAt(int index) => InteractionCurves is SampledInteractionCurves sampled
+        ? sampled.StartsAt(index) : InteractionCurves[index].StartsAt;
+
+    internal SimulationTime InteractionCurveEndsAt(int index) => InteractionCurves is SampledInteractionCurves sampled
+        ? sampled.EndsAt(index) : InteractionCurves[index].EndsAt;
+
+    /// <summary>Locates the first curve with remaining duration after the timestamp, without expanding its polynomial.</summary>
+    internal int FirstInteractionCurveEndingAfter(SimulationTime time)
+    {
+        int first = 0;
+        int last = InteractionCurves.Count;
+        while (first < last)
+        {
+            int middle = first + (last - first) / 2;
+            if (InteractionCurveEndsAt(middle) <= time) first = middle + 1;
+            else last = middle;
+        }
+        return first;
+    }
+
+    /// <summary>Looks ahead only through the known scheduled phase, including its internal geometry samples.</summary>
+    internal IEnumerable<InteractionPhaseCurve> CurrentPhaseCurves(SimulationTime now, SimulationTime through)
+    {
+        ManeuverScheduledPhase phase = Phases.FirstOrDefault(item => item.StartsAt <= now && item.EndsAt > now);
+        SimulationTime end = through < phase.EndsAt ? through : phase.EndsAt;
+        if (end <= now) yield break;
+
+        for (int index = FirstInteractionCurveEndingAfter(now); index < InteractionCurves.Count; index++)
+        {
+            if (InteractionCurveStartsAt(index) >= end) yield break;
+            yield return InteractionCurves[index];
+        }
+    }
 
     internal static ExecutableBoundedTerminalManeuverPlan TerminalSettle(
         SimulationTime at,
@@ -101,6 +151,48 @@ public sealed partial class ExecutableBoundedTerminalManeuverPlan
             ],
             [InteractionPhaseCurve.From(segment)]);
     }
+
+    /// <summary>Schedules one coast boundary while retaining the authoritative sample geometry for range queries.</summary>
+    internal static ExecutableBoundedTerminalManeuverPlan FromRadialCoast(ExecutableManeuverPayload.RadialCoast selected)
+    {
+        RadialCoastWindow window = RadialCoastWindow.Sample(selected);
+        return new ExecutableBoundedTerminalManeuverPlan(BoundedTerminalPlanKind.PassiveDrag,
+            selected.StartsAt, window.EndsAt, window.StateAt, selected,
+            [new ManeuverScheduledPhase(ManeuverPhaseKind.CoastUnderPassiveDrag, selected.StartsAt, window.EndsAt)],
+            window.Curves, window);
+    }
+
+    /// <summary>Starts the next coast window at the same exact state if this forecast stopped before the ship did.</summary>
+    internal ExecutableManeuverPayload.RadialCoast? RadialCoastContinuation() =>
+        payload is ExecutableManeuverPayload.RadialCoast selected && radialCoast is { Settled: false } window
+            ? selected with { StartsAt = EndsAt, Start = window.StateAt(EndsAt), Remainder = window.EndRemainder }
+            : null;
+
+    /// <summary>Preserves the exact fractional state when a controller takes over a radial maneuver.</summary>
+    internal AnalyticManeuverSegment? RadialSampleAt(SimulationTime time) => radialCoast?.SampleAt(time) ?? radialRoute?.SampleAt(time);
+
+    /// <summary>Retains the selected live geometry and saves only the rates needed to reproduce it.</summary>
+    internal static ExecutableBoundedTerminalManeuverPlan FromRadialRoute(RadialRoutePlan plan,
+        SystemPosition destination, ShipHeading? requestedHeading)
+    {
+        RadialRouteSchedule route = RadialRouteSchedule.Bind(plan);
+        AnalyticManeuverSegment first = plan.Phases[0].Samples[0];
+        var selected = new ExecutableManeuverPayload.RadialRoute(plan.StartsAt, plan.Start,
+            first.StartRemainder ?? default, destination, requestedHeading, route.CheckpointPhases);
+        return FromRadialRoute(selected, route);
+    }
+
+    /// <summary>Reconstitutes selected rate instructions without selecting or retuning the route.</summary>
+    internal static ExecutableBoundedTerminalManeuverPlan FromRadialRoute(ExecutableManeuverPayload.RadialRoute selected)
+    {
+        RadialRouteSchedule route = RadialRouteSchedule.Bind(selected);
+        return FromRadialRoute(selected with { Phases = route.CheckpointPhases }, route);
+    }
+
+    private static ExecutableBoundedTerminalManeuverPlan FromRadialRoute(ExecutableManeuverPayload.RadialRoute selected,
+        RadialRouteSchedule route) =>
+        new(BoundedTerminalPlanKind.RadialRoute,
+            selected.StartsAt, route.EndsAt, route.StateAt, selected, route.Phases, route.Curves, radialRoute: route);
 
     internal static ExecutableBoundedTerminalManeuverPlan From(
         StationaryTurnManeuverPlan plan) =>
@@ -361,7 +453,9 @@ public sealed partial class ExecutableBoundedTerminalManeuverPlan
             stateAt,
             payload,
             split,
-            InteractionCurves);
+            InteractionCurves,
+            radialCoast,
+            radialRoute);
     }
 
     private static InvalidOperationException InvalidPayload<TKind>(

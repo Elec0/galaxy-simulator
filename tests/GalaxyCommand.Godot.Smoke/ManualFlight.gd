@@ -1,5 +1,6 @@
-# Exercises native flight controls against the authored preview. For --coordinate-boundary,
-# run a scratch build with the preview courier's starting X set to 1125899906842623.
+# Exercises native flight controls against the authored preview. Use --fly-through
+# with --fixed-fps 20 to advance the appended route without real-time waiting.
+# For --coordinate-boundary, set the scratch preview courier's starting X to 1125899906842623.
 extends SceneTree
 
 var main
@@ -139,11 +140,39 @@ func verify_save_and_load(pause):
     var inspector = main.find_child("Inspector", true, false)
     return check(inspector.text.contains("Suspended orders: 1"), "Loading must leave the piloted ship's orders suspended")
 
+func verify_fly_through(pause):
+    var follow = main.find_child("FollowManualFlightShip", true, false)
+    var release = main.find_child("ReleaseManualFlightControl", true, false)
+    var inspector = main.find_child("Inspector", true, false)
+    var status = main.find_child("Status", true, false)
+    follow.button_pressed = false
+    await frames()
+    await click(Vector2(700, 430), MOUSE_BUTTON_RIGHT)
+    await click(Vector2(720, 450), MOUSE_BUTTON_RIGHT, true)
+    if not check(inspector.text.contains("Suspended orders: 2"), "Shift append must remain suspended under manual control"): return false
+
+    release.emit_signal("pressed")
+    await frames()
+    if not check(status.text.contains("QUEUE 1"), "Release must start the two-node route: " + status.text): return false
+    pause.emit_signal("pressed")
+    for index in range(1_900):
+        await process_frame
+        if status.text.contains("QUEUE 0"): break
+    if not check(status.text.contains("QUEUE 0") and status.text.contains("Active") and status.text.contains("in flight"),
+        "The intermediate move must promote its successor in flight: " + status.text): return false
+
+    for index in range(1_900):
+        await process_frame
+        if status.text.contains("Completed"): break
+    return check(status.text.contains("Completed") and status.text.contains("stationary"),
+        "The final move must complete at rest: " + status.text)
+
 func _run():
     TranslationServer.set_locale("en")
     var arguments = OS.get_cmdline_user_args()
     var boundary = arguments.size() == 1 and arguments[0] == "--coordinate-boundary"
-    if not arguments.is_empty() and not boundary:
+    var fly_through = arguments.size() == 1 and arguments[0] == "--fly-through"
+    if not arguments.is_empty() and not boundary and not fly_through:
         var actual = ProjectSettings.globalize_path("user://").simplify_path().trim_suffix("/")
         if not check(arguments.size() == 1 and actual == arguments[0].simplify_path().trim_suffix("/")
             and actual.get_file().begins_with("GalaxyCommandManualFlightSmoke."),
@@ -187,6 +216,11 @@ func _run():
     await click(Vector2(700, 430), MOUSE_BUTTON_RIGHT)
     take.emit_signal("pressed")
     await frames()
+    if fly_through:
+        if not await verify_fly_through(pause): return
+        print("MAP_ROUTE_VERIFIED intermediate fly-through and final stop")
+        quit(0)
+        return
 
     var flight = main.find_child("ManualFlightStatus", true, false)
     var follow = main.find_child("FollowManualFlightShip", true, false)
@@ -194,6 +228,16 @@ func _run():
     var release = main.find_child("ReleaseManualFlightControl", true, false)
     if not check(flight.is_visible_in_tree() and flight.text.contains("S1") and flight.text.contains("Momentary"), "Flight must identify the controlled ship and its mode"): return
     if not check(follow.button_pressed, "The camera must follow by default"): return
+    var cruise = main.find_child("ToggleManualCruise", true, false)
+    if not check(cruise != null and cruise.is_visible_in_tree() and not cruise.disabled,
+        "The piloted ship must offer cruise arming"): return
+    cruise.emit_signal("pressed")
+    await frames()
+    if not check(cruise.text == "Cancel Cruise Arming", "The cruise button must arm the piloted ship"): return
+    key(KEY_C, true)
+    key(KEY_C, false)
+    await frames()
+    if not check(cruise.text == "Arm Cruise", "A fresh C press must cancel cruise arming"): return
     follow.button_pressed = false
     await frames()
     if not check(flight.is_visible_in_tree(), "Disabling follow must retain manual control"): return
@@ -216,6 +260,8 @@ func _run():
     key(KEY_W, true)
     await create_timer(0.3).timeout
     if not check(flight.text != previous_target, "A fresh W press after unpause must raise the throttle target"): return
+    if not check(main.find_child("Status", true, false).text.contains("in flight"),
+        "The session status must report a moving manually piloted ship as in flight"): return
     key(KEY_W, false)
     key(KEY_X, true)
     await frames()
@@ -256,5 +302,5 @@ func _run():
     release.emit_signal("pressed")
     await frames()
     if not check(not flight.is_visible_in_tree(), "Release Control must dismiss the active flight panel"): return
-    print("MANUAL_FLIGHT_VERIFIED take, follow, map orders, throttle inputs, switch, release")
+    print("MANUAL_FLIGHT_VERIFIED take, cruise arming, follow, map orders, throttle inputs, switch, release")
     quit(0)

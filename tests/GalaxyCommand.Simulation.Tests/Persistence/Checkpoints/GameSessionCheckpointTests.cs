@@ -198,7 +198,7 @@ public sealed class GameSessionCheckpointTests
         Assert.Equal(expectedShip.SpatialState, actualShip.SpatialState);
         Assert.Equal(expectedShip.Velocity, actualShip.Velocity);
         Assert.Equal(expectedShip.Heading, actualShip.Heading);
-        Assert.Equal(new ShipHeading(225_000), actualShip.Heading);
+        Assert.Equal(new ShipHeading(270_000), actualShip.Heading);
         Assert.Equal(expectedShip.Control, actualShip.Control);
         Assert.Equal(expectedShip.CurrentOrder, actualShip.CurrentOrder);
         Assert.Equal(expectedShip.QueuedOrders, actualShip.QueuedOrders);

@@ -177,7 +177,7 @@ public sealed class GameSessionInteractionRuntimeTests
         live.SubmitCommand(GameSessionTestFixture.Player, new MoveShipCommand(new ShipId(1),
             GameSessionTestFixture.Destination(100, 0), OrderPlacement.ReplaceAll));
         GameSessionTestFixture.AdvanceUntilOrderTerminal(live);
-        Assert.Single(original.Contacts);
+        Assert.Equal(live.CurrentTime, Assert.Single(original.Contacts).Key.Timestamp);
         GameSession restored = GameSession.RestoreCheckpoint(live.CaptureCheckpoint().Value!).Value!;
         var resumed = new CountingDomain();
         restored.BindSpatialInteractionDomain("test", resumed);
@@ -212,24 +212,26 @@ public sealed class GameSessionInteractionRuntimeTests
     [Fact]
     public void DeliveredMovingContactDoesNotReplayWhileItsTrajectoryIsUnchanged()
     {
-        GameSession live = CreateSession(10);
+        GameSession live = CreateSession(18);
         InteractionInterestOwner owner = live.RegisterSpatialInteractionDomain("test");
         owner.Register("contact", new ShipId(1), new ShipId(2), 1);
         var original = new CountingDomain();
         live.BindSpatialInteractionDomain("test", original);
         live.SubmitCommand(GameSessionTestFixture.Player, new MoveShipCommand(new ShipId(1),
             GameSessionTestFixture.Destination(100, 0), OrderPlacement.ReplaceAll));
-        live.AdvanceTo(new SimulationTime(1_345));
+        SimulationTime boundary = live.CaptureSnapshot().Ships.Single(ship => ship.Id == new ShipId(1)).Maneuver!.NextBoundary!.Timestamp;
+        live.AdvanceTo(new SimulationTime(boundary.Milliseconds - 10));
         Assert.Single(original.Contacts);
         Assert.NotNull(live.CaptureSnapshot().Ships.Single(ship => ship.Id == new ShipId(1)).Maneuver);
         GameSession restored = GameSession.RestoreCheckpoint(live.CaptureCheckpoint().Value!).Value!;
         int priorEvents = live.EventRecords.Count;
         var resumed = new CountingDomain();
         restored.BindSpatialInteractionDomain("test", resumed);
-        Assert.Equal(live.AdvanceTo(new SimulationTime(1_347)), restored.AdvanceTo(new SimulationTime(1_347)));
+        var samePhase = new SimulationTime(boundary.Milliseconds - 1);
+        Assert.Equal(live.AdvanceTo(samePhase), restored.AdvanceTo(samePhase));
         Assert.Empty(resumed.Contacts);
         Assert.Empty(restored.EventRecords);
-        Assert.Equal(live.AdvanceTo(new SimulationTime(2_000)), restored.AdvanceTo(new SimulationTime(2_000)));
+        Assert.Equal(live.AdvanceTo(boundary), restored.AdvanceTo(boundary));
         Assert.Equal(live.EventRecords.Skip(priorEvents), restored.EventRecords);
         Assert.Single(resumed.Contacts);
         Assert.Equal(2, original.Contacts.Count);

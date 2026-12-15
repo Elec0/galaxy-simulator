@@ -47,10 +47,7 @@ public sealed class MovingCourseTurnSaveTests
     [InlineData("phase-kind")]
     public void EncodedMovingTurnRejectsMalformedPrefixAndFutureContinuation(string fault)
     {
-        using GameSession session = MovingReplacement();
-        GameSessionCheckpoint sessionState = session.CaptureCheckpoint().Value!;
-        var active = Assert.IsType<ShipSpatialStateCheckpoint.AnalyticManeuver>(Assert.Single(sessionState.Movement.Actors).State);
-        ExecutableManeuverCheckpoint selected = active.Plan.CaptureCheckpoint();
+        ExecutableManeuverCheckpoint selected = LegacyMovingTurn().CaptureCheckpoint();
         var payload = Assert.IsType<ExecutableManeuverPayload.MovingCourseTurn>(selected.Payload);
         DecelerationManeuverSegment braking = payload.BrakingPhase;
         ExecutableManeuverPayload.MovingCourseTurn changed = fault switch
@@ -74,7 +71,29 @@ public sealed class MovingCourseTurnSaveTests
         if (fault == "missing-braking") malformed["payload"]!["brakingPhase"] = null;
 
         Assert.Throws<CheckpointJsonException>(() => codec.Decode<ExecutableBoundedTerminalManeuverPlan>(JsonSerializer.SerializeToElement(malformed)));
-        Assert.True(session.IsHealthy);
+    }
+
+    [Fact]
+    public void ExistingSelectedMovingTurnDecodesWithItsOriginalGeometry()
+    {
+        ExecutableBoundedTerminalManeuverPlan original = LegacyMovingTurn();
+        var codec = new CheckpointValueCodec();
+        CheckpointJsonContracts.Register(codec);
+        ExecutableBoundedTerminalManeuverPlan restored = codec.Decode<ExecutableBoundedTerminalManeuverPlan>(
+            codec.Encode(original.CaptureCheckpoint()));
+
+        Assert.Equal(original.Phases, restored.Phases);
+        foreach (ManeuverScheduledPhase phase in original.Phases)
+            Assert.Equal(original.StateAt(phase.EndsAt), restored.StateAt(phase.EndsAt));
+    }
+
+    private static ExecutableBoundedTerminalManeuverPlan LegacyMovingTurn()
+    {
+        EffectiveShipManeuverCapability capability = GameSessionTestFixture.ManeuverCapability.ResolveForMass(10_000);
+        var start = new ShipKinematicState(GameSessionTestFixture.Position(0, 0), new(10_000, 0), ShipHeading.Zero);
+        Assert.True(MovingCourseTurnManeuverPlan.TryCreate(SimulationTime.Zero, start, GameSessionTestFixture.Position(0, 10_000),
+            null, capability, ManeuverObjective.FastestArrival, out MovingCourseTurnManeuverPlan? plan));
+        return ExecutableBoundedTerminalManeuverPlan.From(plan!);
     }
 
     private static StationaryTurnManeuverPlan OtherRotation(StationaryTurnManeuverPlan original)
@@ -96,6 +115,7 @@ public sealed class MovingCourseTurnSaveTests
             for (int phase = 0; phase < 16 && Ship(session).Maneuver?.CurrentPhase?.Kind != ManeuverPhaseKind.CruiseTravel; phase++)
                 session.AdvanceTo(Ship(session).Maneuver!.NextBoundary!.Timestamp);
             Assert.Equal(ManeuverPhaseKind.CruiseTravel, Ship(session).Maneuver!.CurrentPhase!.Value.Kind);
+            session.AdvanceTo(new(session.CurrentTime.Milliseconds + 5_000));
         }
         SimulationTime replacementAt = session.CurrentTime;
         Assert.Equal(CommandResultStatus.Accepted, session.SubmitCommand(GameSessionTestFixture.Player,

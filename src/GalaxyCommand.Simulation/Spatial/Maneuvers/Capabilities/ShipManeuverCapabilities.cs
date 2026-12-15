@@ -215,6 +215,7 @@ public sealed record ShipManeuverCapability
     /// Resolves the mass-scaled directional and passive rates. Each exact
     /// rational exists only during this call and is rounded to the nearest
     /// fixed-point unit, with exact half-unit ties rounded upward.
+    /// Retains the stock forward acceleration for radial drag calibration.
     /// </summary>
     public EffectiveShipManeuverCapability ResolveForMass(
         ulong effectiveMassKilograms)
@@ -236,6 +237,7 @@ public sealed record ShipManeuverCapability
         return new EffectiveShipManeuverCapability(
             effectiveMassKilograms,
             primary,
+            BaseAcceleration,
             precision,
             passive,
             MaximumSubCruiseSpeed,
@@ -316,6 +318,7 @@ public sealed record EffectiveShipManeuverCapability
     internal EffectiveShipManeuverCapability(
         ulong effectiveMassKilograms,
         ManeuverAcceleration primaryAcceleration,
+        ManeuverAcceleration stockForwardAcceleration,
         ManeuverAcceleration precisionAcceleration,
         ManeuverAcceleration passiveDeceleration,
         ManeuverSpeed maximumSubCruiseSpeed,
@@ -325,6 +328,7 @@ public sealed record EffectiveShipManeuverCapability
     {
         EffectiveMassKilograms = effectiveMassKilograms;
         PrimaryAcceleration = primaryAcceleration;
+        StockForwardAcceleration = stockForwardAcceleration;
         PrecisionAcceleration = precisionAcceleration;
         PassiveDeceleration = passiveDeceleration;
         MaximumSubCruiseSpeed = maximumSubCruiseSpeed;
@@ -336,6 +340,8 @@ public sealed record EffectiveShipManeuverCapability
     public ulong EffectiveMassKilograms { get; }
 
     public ManeuverAcceleration PrimaryAcceleration { get; }
+
+    internal ManeuverAcceleration StockForwardAcceleration { get; }
 
     public ManeuverAcceleration PrecisionAcceleration { get; }
 

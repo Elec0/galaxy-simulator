@@ -9,6 +9,23 @@ namespace GalaxyCommand.Simulation.Tests;
 
 public sealed class CheckpointContractCoverageTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AppendCommandRoundTripPreservesItsFlyThroughIntent(bool flyThrough)
+    {
+        GameplayCommand command = new MoveShipCommand(new ShipId(1), GameSessionTestFixture.Destination(1_000, 0),
+            OrderPlacement.Append, requestedHeading: null, flyThroughPrevious: flyThrough);
+        var codec = new CheckpointValueCodec();
+        CheckpointJsonContracts.Register(codec);
+
+        JsonElement encoded = codec.Encode(command);
+        Assert.Equal(flyThrough, encoded.TryGetProperty("flyThroughPrevious", out _));
+        MoveShipCommand restored = Assert.IsType<MoveShipCommand>(codec.Decode<GameplayCommand>(encoded));
+        Assert.Equal(command, restored);
+        Assert.Equal(flyThrough, restored.FlyThroughPrevious);
+    }
+
     [Fact]
     public void StationaryForecastRoundTripDoesNotInventTargetShip()
     {

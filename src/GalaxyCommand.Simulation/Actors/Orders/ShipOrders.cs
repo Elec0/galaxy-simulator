@@ -212,7 +212,8 @@ internal sealed partial class ShipOrderCoordinator
         CommandSource source,
         NavigationDestination destination,
         ShipHeading? requestedHeading = null,
-        ShipActionIntent? action = null)
+        ShipActionIntent? action = null,
+        bool flyThroughPrevious = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
@@ -220,11 +221,14 @@ internal sealed partial class ShipOrderCoordinator
             _ids.Allocate(),
             source,
             destination,
-            requestedHeading, action);
+            requestedHeading, action) { FlyThroughPrevious = flyThroughPrevious };
     }
 
     internal ShipOrder? GetActive(ShipId shipId) =>
         CurrentWork(GetRequired(shipId)).Active;
+
+    /// <summary>Reads consecutive queued moves in their authoritative FIFO order.</summary>
+    internal IEnumerable<ShipOrder> QueuedMoves(ShipId shipId) => CurrentWork(GetRequired(shipId)).Queue;
 
     internal bool HasActive(ShipId shipId) =>
         GetActive(shipId) is not null;
@@ -340,6 +344,7 @@ internal sealed partial class ShipOrderCoordinator
         active.NextLegIndex = 0;
         active.MotionId = null;
         active.TransitId = null;
+        active.LinkedMoveOrders = [];
         if (active.Status == ShipOrderStatus.Active)
         {
             active.Reason = ShipOrderReason.MovingToDestination;
@@ -368,10 +373,12 @@ internal sealed partial class ShipOrderCoordinator
     internal void BindMotion(
         ShipId shipId,
         ShipOrderId orderId,
-        MotionId motionId)
+        MotionId motionId,
+        IReadOnlyList<ShipOrderId>? linkedMoveOrders = null)
     {
         ShipOrder active = GetRequiredActive(shipId, orderId);
         active.MotionId = motionId;
+        if (linkedMoveOrders is not null) active.LinkedMoveOrders = linkedMoveOrders;
     }
 
     internal void BindTransit(
@@ -431,6 +438,7 @@ internal sealed partial class ShipOrderCoordinator
         active.NextLegIndex = 0;
         active.MotionId = null;
         active.TransitId = null;
+        active.LinkedMoveOrders = [];
         Transition(
             shipId,
             active,
@@ -501,6 +509,7 @@ internal sealed partial class ShipOrderCoordinator
             active.NextLegIndex = 0;
             active.MotionId = null;
             active.TransitId = null;
+            active.LinkedMoveOrders = [];
         }
 
         actor.Override = new WorkSet();
@@ -721,7 +730,11 @@ internal sealed partial class ShipOrderCoordinator
             order.NextLegIndex,
             order.MotionId,
             order.TransitId,
-            order.RequestedHeading, order.Action, order.Action?.Kind ?? ShipOrderKind.Move);
+            order.RequestedHeading, order.Action, order.Action?.Kind ?? ShipOrderKind.Move)
+        {
+            FlyThroughPrevious = order.FlyThroughPrevious ? true : null,
+            LinkedMoveOrders = order.LinkedMoveOrders.Count == 0 ? null : order.LinkedMoveOrders,
+        };
 
     /// <summary>
     /// Restores one work set while preserving FIFO queue order and enforcing
@@ -806,6 +819,12 @@ internal sealed partial class ShipOrderCoordinator
             restored.Queue.Add(queued);
         }
 
+        if (restored.Active is { LinkedMoveOrders.Count: > 0 } flight
+            && !flight.LinkedMoveOrders.SequenceEqual(restored.Queue.Take(flight.LinkedMoveOrders.Count)
+                .Where(order => order.FlyThroughPrevious && order.Action is null && order.Source == flight.Source)
+                .Select(order => order.Id)))
+            return WorkSetRejected($"{path}.active.linkedMoveOrders", "Linked moves must retain the original compatible FIFO prefix.");
+
         if (checkpoint.LastTerminal is { } terminalCheckpoint)
         {
             CheckpointResult<ShipOrder> terminalResult = RestoreOrder(
@@ -876,6 +895,9 @@ internal sealed partial class ShipOrderCoordinator
         if (!Enum.IsDefined(checkpoint.Kind) || checkpoint.Kind != (checkpoint.Action?.Kind ?? ShipOrderKind.Move))
             return OrderRejected($"{path}.kind", "Order kind and action payload disagree.");
 
+        if (checkpoint.FlyThroughPrevious == true && (checkpoint.Action is not null || checkpoint.Destination is not NavigationDestination.Position))
+            return OrderRejected($"{path}.flyThroughPrevious", "Only positional moves can join a preceding move.");
+
         if (checkpoint.Action is ShipActionIntent.Cargo cargo
             && (checkpoint.Destination is not NavigationDestination.Position anchor
                 || anchor.Value != cargo.LastObservedPosition || checkpoint.RequestedHeading is not null))
@@ -923,6 +945,8 @@ internal sealed partial class ShipOrderCoordinator
             NextLegIndex = checkpoint.NextLegIndex,
             MotionId = checkpoint.MotionId,
             TransitId = checkpoint.TransitId,
+            FlyThroughPrevious = checkpoint.FlyThroughPrevious == true,
+            LinkedMoveOrders = checkpoint.LinkedMoveOrders is { } linked ? Array.AsReadOnly(linked.ToArray()) : [],
         };
         return CheckpointResult<ShipOrder>.Success(restored);
     }
@@ -956,6 +980,12 @@ internal sealed partial class ShipOrderCoordinator
                 $"{path}.transitId",
                 "A linked connector transit identifier must be nonzero.");
         }
+
+        if (checkpoint.LinkedMoveOrders is { } successors
+            && (successors.Count == 0 || status != ShipOrderStatus.Active || checkpoint.MotionId is null
+                || checkpoint.Action is not null || checkpoint.Destination is not NavigationDestination.Position
+                || checkpoint.RequestedHeading is not null))
+            return new CheckpointValidationFailure($"{path}.linkedMoveOrders", "Only an unfinished fly-through move can retain linked successors.");
 
         if (status != ShipOrderStatus.Active)
         {
@@ -1324,6 +1354,7 @@ internal sealed partial class ShipOrderCoordinator
         order.NextLegIndex = 0;
         order.MotionId = null;
         order.TransitId = null;
+        order.LinkedMoveOrders = [];
         if (work.Active == order)
         {
             work.Active = null;
@@ -1463,6 +1494,10 @@ internal sealed class ShipOrder
 
     internal ShipHeading? RequestedHeading { get; }
     internal ShipActionIntent? Action { get; }
+
+    internal bool FlyThroughPrevious { get; init; }
+
+    internal IReadOnlyList<ShipOrderId> LinkedMoveOrders { get; set; } = [];
 
     internal ShipOrderStatus? Status { get; set; }
 

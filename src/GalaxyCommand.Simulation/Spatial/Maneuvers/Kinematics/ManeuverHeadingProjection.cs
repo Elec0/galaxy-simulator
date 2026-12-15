@@ -90,12 +90,54 @@ public static class ManeuverHeadingProjection
     }
 
     /// <summary>Returns the signed velocity component along the nose using the shared heading basis.</summary>
-    internal static long ForwardVelocity(ShipHeading heading, ShipVelocity velocity)
+    internal static long ForwardVelocity(ShipHeading heading, ShipVelocity velocity) => new VelocityAxis(heading).Project(velocity);
+
+    /// <summary>Reuses the exact fixed-point projection for multiple velocities at the same heading.</summary>
+    internal readonly struct VelocityAxis
+    {
+        private readonly long cosine;
+        private readonly long sine;
+
+        internal VelocityAxis(ShipHeading heading) => (cosine, sine) = UnitVector(heading);
+
+        internal long Project(ShipVelocity velocity)
+        {
+            Int128 numerator = (Int128)velocity.MillimetersPerSecondX * cosine - (Int128)velocity.MillimetersPerSecondY * sine;
+            return checked((long)ManeuverKinematics.RoundSignedRatio(numerator, (UInt128)UnitScale));
+        }
+    }
+
+    /// <summary>
+    /// Projects signed longitudinal and rightward accelerations whose limits
+    /// have already been applied independently. An unrepresentable world
+    /// component throws rather than reducing either axis or truncating it.
+    /// </summary>
+    internal static ShipAcceleration ProjectIndependent(ShipHeading heading,
+        long forwardAcceleration, long rightAcceleration)
     {
         (long cosine, long sine) = UnitVector(heading);
-        Int128 numerator = (Int128)velocity.MillimetersPerSecondX * cosine - (Int128)velocity.MillimetersPerSecondY * sine;
-        return checked((long)ManeuverKinematics.RoundSignedRatio(numerator, (UInt128)UnitScale));
+        // Sum the Q2.62 products before rounding so the individual axes do not lose precision.
+        Int128 x = (Int128)forwardAcceleration * cosine - (Int128)rightAcceleration * sine;
+        Int128 y = -(Int128)forwardAcceleration * sine - (Int128)rightAcceleration * cosine;
+        return new ShipAcceleration(PublishComponent(x), PublishComponent(y));
     }
+
+    /// <summary>Rotates world velocity clockwise without dropping its stored fractional components.</summary>
+    internal static (Int128 X, Int128 Y) RotateVelocityPrecisely(ShipHeading angle, ShipVelocity velocity,
+        PreciseManeuverRemainder remainder)
+    {
+        (long cosine, long sine) = UnitVector(angle);
+        Int128 x = (Int128)velocity.MillimetersPerSecondX * cosine + (Int128)velocity.MillimetersPerSecondY * sine;
+        Int128 y = (Int128)velocity.MillimetersPerSecondY * cosine - (Int128)velocity.MillimetersPerSecondX * sine;
+        Int128 dx = (Int128)remainder.VelocityX * cosine + (Int128)remainder.VelocityY * sine;
+        Int128 dy = (Int128)remainder.VelocityY * cosine - (Int128)remainder.VelocityX * sine;
+        return (PublishPreciseVelocity(x, dx), PublishPreciseVelocity(y, dy));
+    }
+
+    // Split the Q2.62 quotient before applying the retained sub-unit scale so large signed velocities stay in Int128.
+    private static Int128 PublishPreciseVelocity(Int128 whole, Int128 fractional) =>
+        whole / UnitScale * PreciseManeuverRemainder.RateScale + ManeuverKinematics.RoundSignedRatio(
+            whole % UnitScale * PreciseManeuverRemainder.RateScale + fractional, (UInt128)UnitScale);
 
     /// <summary>
     /// Projects one admitted primary-plus-precision allocation into system-local
@@ -291,11 +333,11 @@ public static class ManeuverHeadingProjection
     private static long ProjectComponent(ulong magnitude, long direction)
     {
         Int128 numerator = checked((Int128)magnitude * direction);
-        Int128 rounded = ManeuverKinematics.RoundSignedRatio(
-            numerator,
-            (UInt128)UnitScale);
-        return checked((long)rounded);
+        return PublishComponent(numerator);
     }
+
+    private static long PublishComponent(Int128 numerator) =>
+        checked((long)ManeuverKinematics.RoundSignedRatio(numerator, (UInt128)UnitScale));
 
     /// <summary>
     /// Publishes one exact Q2.62 projection with normal signed rounding. A

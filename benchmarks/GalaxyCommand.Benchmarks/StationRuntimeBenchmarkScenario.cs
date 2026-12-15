@@ -41,9 +41,6 @@ internal sealed partial class StationRuntimeBenchmarkScenario : IBenchmarkScenar
             run.Submit(new CreateStationSiteCommand(Owner, Builder(systems, builders, index, 0), BaseKey, positions[index], new(0)));
         StationSnapshot[] stations = run.Session.CaptureSnapshot().Stations.ToArray();
         foreach (StationSnapshot station in stations.Take(active)) Assign(run, station, station.Projects[0].Id, systems, builders);
-        long goal = ((total + systems - 1L) / systems + 1) * 100;
-        for (int index = 0; index < systems; index++)
-            run.SubmitPlayer(new MoveShipCommand(new((ulong)index + 1), new NavigationDestination.Position(Position(index + 1, goal)), OrderPlacement.ReplaceAll));
         var measurements = new SortedDictionary<string, BenchmarkDomainMeasurement>(StringComparer.Ordinal)
         { ["setup"] = new(timer.Elapsed.TotalMilliseconds, GC.GetTotalAllocatedBytes(false) - allocated) };
         allocated = GC.GetTotalAllocatedBytes(false); timer.Restart();
@@ -63,6 +60,10 @@ internal sealed partial class StationRuntimeBenchmarkScenario : IBenchmarkScenar
             }
         }
         run.AdvanceTo(new(duration / 2));
+        // The survey needs to overlap module work. Starting it during initial deliveries lets cruise clear the active sites too early.
+        long goal = ((total + systems - 1L) / systems + 1) * 100;
+        for (int index = 0; index < systems; index++)
+            run.SubmitPlayer(new MoveShipCommand(new((ulong)index + 1), new NavigationDestination.Position(Position(index + 1, goal)), OrderPlacement.ReplaceAll));
         foreach (StationSnapshot station in Current(run, active))
         {
             Require(station.Phase == StationPhase.Operational, "Base construction did not complete inside its authored phase.");

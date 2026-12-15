@@ -51,6 +51,74 @@ public sealed class ManeuverSweptRangeQueryTests
         Assert.Equal(new SimulationTime(2237), actual.Timestamp);
     }
 
+    [Fact]
+    public void InstantRadialQueryAllocationDoesNotGrowWithUnsearchedSamples()
+    {
+        ExecutableBoundedTerminalManeuverPlan shortPlan = FractionallyOffsetRadialPlan(8);
+        ExecutableBoundedTerminalManeuverPlan longPlan = FractionallyOffsetRadialPlan(2_048);
+
+        // Warm both paths before measuring thread-local allocation. The exact
+        // radial join remains off the integer target even when it rounds to it.
+        Assert.Null(ContactAtLastJoin(shortPlan));
+        Assert.Null(ContactAtLastJoin(longPlan));
+        long shortAllocation = MeasureContactAllocations(shortPlan);
+        long longAllocation = MeasureContactAllocations(longPlan);
+
+        Assert.InRange(longAllocation - shortAllocation, long.MinValue, 16 * 1024);
+    }
+
+    [Fact]
+    public void InstantRadialSweepBoundsAllocationDoesNotGrowWithUnsearchedSamples()
+    {
+        ExecutableBoundedTerminalManeuverPlan shortPlan = FractionallyOffsetRadialPlan(8);
+        ExecutableBoundedTerminalManeuverPlan longPlan = FractionallyOffsetRadialPlan(2_048);
+
+        Assert.Equal(BoundsAtLastJoin(shortPlan), BoundsAtLastJoin(longPlan));
+        long shortAllocation = MeasureBoundsAllocations(shortPlan);
+        long longAllocation = MeasureBoundsAllocations(longPlan);
+
+        Assert.InRange(longAllocation - shortAllocation, long.MinValue, 16 * 1024);
+    }
+
+    private static InteractionSweptBounds? BoundsAtLastJoin(ExecutableBoundedTerminalManeuverPlan plan)
+    {
+        SimulationTime at = new(plan.EndsAt.Milliseconds - 1);
+        return InteractionSweptBoundsQuery.Find(plan, at, at);
+    }
+
+    private static long MeasureBoundsAllocations(ExecutableBoundedTerminalManeuverPlan plan)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 8; ++index)
+            BoundsAtLastJoin(plan);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    private static SweptRangeContact? ContactAtLastJoin(ExecutableBoundedTerminalManeuverPlan plan)
+    {
+        SimulationTime at = new(plan.EndsAt.Milliseconds - 1);
+        return ManeuverSweptRangeQuery.FindFirstContact(plan, Position(0), at, at, 0);
+    }
+
+    private static long MeasureContactAllocations(ExecutableBoundedTerminalManeuverPlan plan)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 8; ++index)
+            ContactAtLastJoin(plan);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    private static ExecutableBoundedTerminalManeuverPlan FractionallyOffsetRadialPlan(int sampleCount)
+    {
+        var start = new ShipKinematicState(Position(0), ShipVelocity.Zero, ShipHeading.Zero);
+        var remainder = new PreciseManeuverRemainder(PreciseManeuverRemainder.PositionScale / 4, 0, 0, 0, 0);
+        AnalyticManeuverSegment[] samples = Enumerable.Range(0, sampleCount)
+            .Select(index => new AnalyticManeuverSegment(new((ulong)index), new((ulong)index + 1), start,
+                ShipAcceleration.Zero, ShipAngularRate.Zero) { StartRemainder = remainder }).ToArray();
+        return ExecutableBoundedTerminalManeuverPlan.FromRadialRoute(
+            new RadialRoutePlan([new RadialRoutePhase(ManeuverPhaseKind.Accelerate, samples)]), start.Position, null);
+    }
+
     private static ExecutableBoundedTerminalManeuverPlan Drift(long x, long velocity, ulong rate) =>
         ExecutableBoundedTerminalManeuverPlan.FromPassiveDrag(new DecelerationManeuverSegment(
             ManeuverDecelerationKind.PassiveDrag, SimulationTime.Zero,

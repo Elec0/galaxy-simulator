@@ -361,7 +361,8 @@ Enter pointing through **Move on map** on the system map or **Choose on map**
 in the deployment draft. For Move, the player chooses
 Replace or Append before entering pointing, with Replace selected initially.
 Choosing a point captures a move through the existing selection and order
-path. Replace can submit a group move, while Append uses the focused ship.
+path. Replace can submit a group move. Append extends the focused ship's
+route through successive compatible move destinations.
 For deployment, choosing a point updates the current draft and returns to the
 deployment controls. The existing confirmation submits the order. Both orders
 use the application input buffer and simulation admission path.
@@ -425,7 +426,10 @@ The preview's ship bindings keep selection separate from intent: left click
 selects a ship or cargo, and Shift-left-click toggles ship selection. Empty left
 clicks issue no order. Right click captures a replacement move for the current
 ship selection, including when the pointer is over another contact; it does not
-change selection. Shift-right-click retains focused-ship append behavior. The
+change selection. Shift-right-click appends a destination for the focused
+ship. Consecutive compatible moves pass through intermediate destinations
+and stop at the last one. An action, explicit arrival heading, or connector
+boundary can require a stop before the route continues. The
 existing right-panel cancel button captures the selected ships' current-order
 cancellation, or the focused ship's current order for a single selection. It
 leaves queued work under the existing order lifecycle contract and reports the

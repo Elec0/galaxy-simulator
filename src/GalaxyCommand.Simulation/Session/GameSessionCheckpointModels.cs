@@ -53,5 +53,10 @@ internal sealed record GameSessionCheckpoint(
     internal ManualFlightCheckpoint? ManualFlight { get; init; }
 }
 
-internal sealed record ManualFlightCheckpoint(ShipId ShipId, ManualFlightMode Mode, long? TargetVelocityMillimetersPerSecond, bool FullStop);
+internal sealed record ManualFlightCheckpoint(ShipId ShipId, ManualFlightMode Mode, long? TargetVelocityMillimetersPerSecond, bool FullStop)
+{
+    internal ManualCruiseCheckpoint? Cruise { get; init; }
+}
+
+internal sealed record ManualCruiseCheckpoint(ManualCruiseState State, SimulationTime? StartedAt);
 

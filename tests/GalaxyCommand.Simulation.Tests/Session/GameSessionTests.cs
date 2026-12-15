@@ -145,10 +145,11 @@ public sealed class GameSessionTests
         Assert.Equal(materialized, cancelled.Position);
         Assert.Null(cancelled.Motion);
         Assert.Equal(BoundedTerminalPlanKind.PassiveDrag, cancelled.Maneuver?.PlanKind);
+        ManeuverBoundaryDiagnostic coastEnd = Assert.IsType<ManeuverBoundaryDiagnostic>(cancelled.Maneuver?.NextBoundary);
         Assert.Equal(ShipOrderStatus.Cancelled, cancelled.CurrentOrder?.Status);
         Assert.Equal(ShipOrderReason.CancelledByCommand, cancelled.CurrentOrder?.Reason);
 
-        session.AdvanceTo(new SimulationTime(20_000));
+        session.AdvanceTo(coastEnd.Timestamp);
 
         GameShipSnapshot stopped = Assert.Single(session.CaptureSnapshot().Ships);
         Assert.NotEqual(materialized, stopped.Position);

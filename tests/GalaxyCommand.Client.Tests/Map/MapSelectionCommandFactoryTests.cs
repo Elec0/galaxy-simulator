@@ -19,7 +19,7 @@ public sealed class MapSelectionCommandFactoryTests
     }
 
     [Fact]
-    public void AppendMoveRemainsFocusedShipOnly()
+    public void MapAppendRequestsFlyThroughForTheFocusedShip()
     {
         GameplayCommand? command = MapSelectionCommandFactory.CreateMove(
             [new ShipId(2), new ShipId(1)],
@@ -30,6 +30,7 @@ public sealed class MapSelectionCommandFactoryTests
         var move = Assert.IsType<MoveShipCommand>(command);
         Assert.Equal(new ShipId(2), move.ShipId);
         Assert.Equal(OrderPlacement.Append, move.Placement);
+        Assert.True(move.FlyThroughPrevious);
     }
 
     [Fact]

@@ -38,7 +38,7 @@ public sealed class AuthoredSaveFileContinuationTests
             GameSessionCheckpoint capture = SaveContentTestFixture.Capture(original);
             var active = Assert.IsType<ShipSpatialStateCheckpoint.AnalyticManeuver>(
                 Assert.Single(capture.Movement.Actors, actor => actor.ShipId == courier.Id).State);
-            Assert.IsType<ExecutableManeuverPayload.MovingCourseTurn>(active.Plan.CaptureCheckpoint().Payload);
+            Assert.IsType<ExecutableManeuverPayload.RadialRoute>(active.Plan.CaptureCheckpoint().Payload);
             Assert.NotEqual(ShipVelocity.Zero, Ship(original, courier.Id).Velocity);
 
             InertSaveDocument saved = Encode(original);

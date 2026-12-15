@@ -61,7 +61,8 @@ game tells the player why control ended.
 
 For the ship under manual control, right-click replaces its suspended active
 order and queue with the new move. Shift-right-click appends the move to the
-suspended queue. Both actions leave manual control active. The orders start
+suspended queue and makes the preceding compatible move a fly-through. Both
+actions leave manual control active. The orders start
 after control is released, subject to the same revalidation as other suspended
 work.
 

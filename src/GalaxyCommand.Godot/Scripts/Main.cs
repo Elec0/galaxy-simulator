@@ -418,11 +418,7 @@ public partial class Main : Node
 		string order = selected?.CurrentOrder is { } current
 			? DescribeOrder(current)
 			: UiLocalization.Text(externalContact ? "ui.session.order_unavailable" : "ui.session.no_order");
-		string motion = selected?.Motion is { } activeMotion
-			? UiLocalization.Text("ui.session.moving", ("time", FormatTime(activeMotion.ArrivesAt)))
-			: selected?.Transit is { } transit
-				? UiLocalization.Text("ui.session.transit", ("id", Id(transit.ConnectionId.Value)), ("time", FormatTime(transit.ArrivesAt)))
-				: UiLocalization.Text(externalContact ? "ui.session.motion_observed" : "ui.session.stationary");
+		string motion = DescribeMotion(selected, externalContact);
 		string control = selected is null
 			? UiLocalization.Text(externalContact ? "ui.session.control_unavailable" : "ui.session.no_controller")
 			: UiLocalization.Text("ui.session.controller", ("kind", UiLocalization.Text(selected.Control.ActiveController.Kind switch
@@ -444,6 +440,17 @@ public partial class Main : Node
 			("command", UiLocalization.Text(_commandStatus.Key, _commandStatus.Arguments)),
 			("order", order), ("motion", motion), ("facts", facts));
 	}
+
+	/// <summary>Uses disclosed motion and velocity so sampled flight remains visible between agenda boundaries.</summary>
+	private static string DescribeMotion(GameShipSnapshot? ship, bool externalContact) => ship switch
+	{
+		{ Motion: { } travel } => UiLocalization.Text("ui.session.moving", ("time", FormatTime(travel.ArrivesAt))),
+		{ Transit: { } transit } => UiLocalization.Text("ui.session.transit", ("id", Id(transit.ConnectionId.Value)),
+			("time", FormatTime(transit.ArrivesAt))),
+		{ } owned when owned.Velocity != ShipVelocity.Zero => UiLocalization.Text("ui.session.in_flight"),
+		{ Maneuver.CurrentPhase: not null } => UiLocalization.Text("ui.session.maneuvering"),
+		_ => UiLocalization.Text(externalContact ? "ui.session.motion_observed" : "ui.session.stationary"),
+	};
 
 	/// <summary>Retains the bounded, ordered observer feed and keeps cargo feedback on the same disclosed fact stream.</summary>
 	private void ConsumeFacts(GamePresentationFactReadResult facts)

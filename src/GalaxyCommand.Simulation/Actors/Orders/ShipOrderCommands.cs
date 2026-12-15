@@ -3,6 +3,7 @@ namespace GalaxyCommand.Simulation;
 public sealed record MoveShipCommand : GameplayCommand
 {
     public const string CommandKind = "ship.move";
+    private readonly bool _flyThroughPrevious;
 
     /// <summary>
     /// Creates one move intent with an optional terminal heading. The heading
@@ -31,6 +32,14 @@ public sealed record MoveShipCommand : GameplayCommand
         RequestedHeading = requestedHeading;
     }
 
+    /// <summary>Appends a map position that can turn the preceding compatible move into a fly-through.</summary>
+    public MoveShipCommand(ShipId shipId, NavigationDestination destination, OrderPlacement placement,
+        ShipHeading? requestedHeading, bool flyThroughPrevious)
+        : this(shipId, destination, placement, requestedHeading)
+    {
+        FlyThroughPreviousSetting = flyThroughPrevious ? true : null;
+    }
+
     public ShipId ShipId { get; }
 
     public NavigationDestination Destination { get; }
@@ -38,6 +47,19 @@ public sealed record MoveShipCommand : GameplayCommand
     public OrderPlacement Placement { get; }
 
     public ShipHeading? RequestedHeading { get; }
+
+    public bool FlyThroughPrevious => _flyThroughPrevious;
+
+    internal bool? FlyThroughPreviousSetting
+    {
+        get => _flyThroughPrevious ? true : null;
+        init
+        {
+            if (value is true && (Placement != OrderPlacement.Append || Destination is not NavigationDestination.Position))
+                throw new ArgumentException("A fly-through continuation must append a position move.", nameof(value));
+            _flyThroughPrevious = value is true;
+        }
+    }
 }
 
 /// <summary>

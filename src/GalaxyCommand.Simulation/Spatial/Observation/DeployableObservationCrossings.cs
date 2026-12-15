@@ -25,36 +25,16 @@ internal static class DeployableObservationCrossings
             foreach (ShipSensorCoverageInput source in batches[batch])
             {
                 InteractionSpatialParticipant? participant = view.Get(source.ShipId);
-                if (participant is null || Curve(participant, view.Timestamp) is not { } curve
-                    || !targets.TryGetValue(curve.System, out SystemPosition[]? candidates)) continue;
-                SimulationTime end = curve.EndsAt < through ? curve.EndsAt : through;
-                if (end <= view.Timestamp || InteractionSweptBoundsQuery.Find(curve, view.Timestamp, end) is not { } bounds) continue;
-                BigInteger minX = bounds.MinX - source.RadiusUnits;
-                BigInteger maxX = bounds.MaxX + source.RadiusUnits;
-                int low = 0, high = candidates.Length;
-                while (low < high)
+                if (participant is null || participant.Spatial.Position is not { } position
+                    || !targets.TryGetValue(position.SystemId, out SystemPosition[]? candidates)) continue;
+                SimulationTime searchEnd = earliest ?? through;
+                if (participant.Spatial.Maneuver?.CurrentPhase is { } phase && phase.EndsAt < searchEnd)
+                    searchEnd = phase.EndsAt;
+                foreach (InteractionPhaseCurve curve in Curves(participant, view.Timestamp, searchEnd))
                 {
-                    int middle = low + ((high - low) >> 1);
-                    if (candidates[middle].Position.X.Units < minX) low = middle + 1;
-                    else high = middle;
-                }
-                for (int index = low; index < candidates.Length && candidates[index].Position.X.Units <= maxX; index++)
-                {
-                    SystemPosition target = candidates[index];
-                    if (target.Position.Y.Units < bounds.MinY - source.RadiusUnits
-                        || target.Position.Y.Units > bounds.MaxY + source.RadiusUnits) continue;
-                    InteractionPhaseCurve fixedTarget = InteractionPhaseCurve.Fixed(target, view.Timestamp, end);
-                    bool inside = PreparedInteractionPoint.Capture(curve, view.Timestamp).InRange(
-                        PreparedInteractionPoint.Capture(fixedTarget, view.Timestamp), source.RadiusUnits);
-                    var start = new SimulationTime(checked(view.Timestamp.Milliseconds + 1));
-                    SweptRangeContact? contact = InteractionPhaseRangeQuery.Find(curve, fixedTarget,
-                        start, end, source.RadiusUnits, outside: inside);
-                    if (contact is null) continue;
-                    // Capture the last integral sample before a fractional exit,
-                    // as well as the first sample after it, independent of caller step size.
-                    SimulationTime boundary = contact.Timestamp > start
-                        ? new SimulationTime(contact.Timestamp.Milliseconds - 1) : contact.Timestamp;
-                    if (earliest is null || boundary < earliest) earliest = boundary;
+                    if (earliest is { } first && curve.StartsAt >= first) break;
+                    if (FindOnCurve(curve, candidates, source.RadiusUnits, view.Timestamp, searchEnd) is { } next
+                        && (earliest is null || next < earliest)) earliest = next;
                 }
             }
             return earliest;
@@ -64,12 +44,53 @@ internal static class DeployableObservationCrossings
         return results.Where(result => result is not null).Min();
     }
 
-    /// <summary>Selects the known phase for forecasting, including exact original-boundary starts.</summary>
-    private static InteractionPhaseCurve? Curve(InteractionSpatialParticipant participant, SimulationTime now)
+    /// <summary>Searches the exact interval and prunes targets by the swept extent before root isolation.</summary>
+    private static SimulationTime? FindOnCurve(InteractionPhaseCurve curve, SystemPosition[] candidates,
+        ulong radius, SimulationTime now, SimulationTime through)
+    {
+        SimulationTime from = curve.StartsAt > now ? curve.StartsAt : now;
+        SimulationTime end = curve.EndsAt < through ? curve.EndsAt : through;
+        if (end <= from || InteractionSweptBoundsQuery.Find(curve, from, end) is not { } bounds) return null;
+
+        BigInteger minX = bounds.MinX - radius;
+        BigInteger maxX = bounds.MaxX + radius;
+        int low = 0, high = candidates.Length;
+        while (low < high)
+        {
+            int middle = low + ((high - low) >> 1);
+            if (candidates[middle].Position.X.Units < minX) low = middle + 1;
+            else high = middle;
+        }
+
+        SimulationTime? earliest = null;
+        var start = new SimulationTime(checked(from.Milliseconds + 1));
+        PreparedInteractionPoint point = PreparedInteractionPoint.Capture(curve, from);
+        for (int index = low; index < candidates.Length && candidates[index].Position.X.Units <= maxX; index++)
+        {
+            SystemPosition target = candidates[index];
+            if (target.Position.Y.Units < bounds.MinY - radius || target.Position.Y.Units > bounds.MaxY + radius) continue;
+            InteractionPhaseCurve fixedTarget = InteractionPhaseCurve.Fixed(target, from, end);
+            bool inside = point.InRange(PreparedInteractionPoint.Capture(fixedTarget, from), radius);
+            SweptRangeContact? contact = InteractionPhaseRangeQuery.Find(curve, fixedTarget, start, end, radius, outside: inside);
+            if (contact is null) continue;
+
+            // Retain the last integral sample before a fractional crossing, unless it is already observed.
+            SimulationTime boundary = contact.Timestamp.Milliseconds > now.Milliseconds + 1
+                ? new SimulationTime(contact.Timestamp.Milliseconds - 1) : contact.Timestamp;
+            if (earliest is null || boundary < earliest) earliest = boundary;
+        }
+
+        return earliest;
+    }
+
+    /// <summary>Enumerates the geometry known before the next scheduled opportunity to change direction.</summary>
+    private static IEnumerable<InteractionPhaseCurve> Curves(InteractionSpatialParticipant participant,
+        SimulationTime now, SimulationTime through)
     {
         if (participant.ManeuverPlan is { } plan)
-            return plan.InteractionCurves.LastOrDefault(curve => curve.StartsAt <= now && curve.EndsAt > now);
-        return participant.Spatial.State is ShipSpatialSnapshotState.InteractionControlled || participant.Spatial.Motion is not null
-            ? InteractionProximityQuery.Instant(participant, now) : null;
+            return plan.CurrentPhaseCurves(now, through);
+
+        return (participant.Spatial.State is ShipSpatialSnapshotState.InteractionControlled || participant.Spatial.Motion is not null)
+            && InteractionProximityQuery.Instant(participant, now) is { } curve ? [curve] : [];
     }
 }

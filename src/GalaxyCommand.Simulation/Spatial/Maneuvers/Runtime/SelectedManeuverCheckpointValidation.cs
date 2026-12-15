@@ -18,6 +18,13 @@ internal static class SelectedManeuverCheckpointValidation
                 Require(drag.Plan.Kind == ManeuverDecelerationKind.PassiveDrag && drag.Plan.TargetSpeedMillimetersPerSecond == 0);
                 Inspect(drag.Plan);
                 break;
+            case ExecutableManeuverPayload.RadialCoast coast:
+                Require(coast.Start.Velocity != ShipVelocity.Zero && coast.StartsAt == restored.StartsAt
+                    && restored.Kind == BoundedTerminalPlanKind.PassiveDrag);
+                break;
+            case ExecutableManeuverPayload.RadialRoute radialRoute:
+                Arrival(From(restored), radialRoute.Destination, radialRoute.RequestedHeading);
+                break;
             case ExecutableManeuverPayload.Turn item: Inspect(item.Plan); break;
             case ExecutableManeuverPayload.Directional item: Inspect(item.Plan); break;
             case ExecutableManeuverPayload.MovingAligned item: Inspect(item.Plan); break;

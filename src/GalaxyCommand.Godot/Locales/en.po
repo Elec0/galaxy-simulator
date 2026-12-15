@@ -1075,6 +1075,12 @@ msgstr "Observed motion"
 msgid "ui.session.stationary"
 msgstr "stationary"
 
+msgid "ui.session.in_flight"
+msgstr "in flight"
+
+msgid "ui.session.maneuvering"
+msgstr "maneuvering"
+
 msgid "ui.session.control_unavailable"
 msgstr "Control unavailable"
 
@@ -1388,10 +1394,34 @@ msgid "ui.flight.pacing_capped"
 msgstr "Running {speed}x · {selected}x selected"
 
 msgid "ui.flight.keys_momentary"
-msgstr "W thrust, S brake or reverse, A/D turn, Q/E strafe"
+msgstr "W thrust, S brake or reverse, A/D turn, Q/E strafe, C cruise"
 
 msgid "ui.flight.keys_throttle"
-msgstr "W/S adjust target speed, A/D turn, Q/E strafe, X full stop"
+msgstr "W/S adjust target speed, A/D turn, Q/E strafe, X full stop, C cruise"
+
+msgid "ui.flight.cruise.arm"
+msgstr "Arm Cruise"
+
+msgid "ui.flight.cruise.arm_help"
+msgstr "C applies full forward thrust. Cruise engages at maneuver speed when velocity aligns with the nose."
+
+msgid "ui.flight.cruise.armed"
+msgstr "Cancel Cruise Arming"
+
+msgid "ui.flight.cruise.armed_help"
+msgstr "Full forward thrust is active. Steer with A/D or press C to cancel."
+
+msgid "ui.flight.cruise.active"
+msgstr "Drop Out of Cruise"
+
+msgid "ui.flight.cruise.active_help"
+msgstr "Steer with A/D. Press C to return to maneuver speed."
+
+msgid "ui.flight.cruise.dropout"
+msgstr "Dropping Out of Cruise"
+
+msgid "ui.flight.cruise.dropout_help"
+msgstr "Steer with A/D while drag slows the ship to maneuver speed."
 
 msgid "ui.flight.suspended_orders"
 msgstr "Suspended orders: {count}"

@@ -11,6 +11,9 @@ maneuver contract. It does not itself authorize implementation changes to
 ship definitions, content schemas, movement, checkpoints, saves, or
 presentation.
 
+`TASK-139` updates the motion model for live manual flight and newly selected
+local autopilot routes. The shared thrust-and-drag section records that model.
+
 ## Purpose and boundary
 
 Completed `TASK-087` established the physical scale and the high-level motion
@@ -184,6 +187,150 @@ Braking uses the following model:
    maximum sub-cruise speed at twice the effective primary-acceleration
    magnitude. It never removes velocity instantaneously. After reaching the
    sub-cruise cap, ordinary maneuver planning owns any remaining braking.
+
+### Approved braking change
+
+[TASK-139](../task-list.md#task-139) changes ordinary sub-cruise braking for
+both manual flight and automatic maneuvers. Add the ship's effective passive
+deceleration once to the applicable braking thrust. From the same motion
+state, commanding a brake must slow the affected velocity at least as quickly
+as coasting. Automatic planners use the combined rate to plan the approach
+and execute the brake. A selected maneuver restored from a save retains its
+stored rate.
+
+A full stop brakes along the complete velocity vector. Throttle reduction
+brakes only the velocity component along the ship's nose and ends the brake
+at the target speed. If the target crosses zero, thrust in the new direction
+starts when that component reaches zero. Forced cruise dropout retains its
+dedicated rate.
+
+Applying thrust on one axis does not remove passive drag from drift on an
+uncommanded axis. For example, a ship drifting forward still slows along its
+nose while strafing. Deliberate forward thrust can sustain or increase its
+forward speed. These rules apply to the affected components of the same
+velocity, regardless of whether a manual input or an automatic maneuver
+requests the thrust.
+
+### Proposed thrust and drag model
+
+Ordinary flight uses speed-dependent drag opposite the velocity vector.
+Deceleration for a moving ship is `d0 + k * speed²`, with drag
+zero at rest. The low-speed rate `d0` must be below the weakest propulsion
+that should move the ship, including reverse and strafe. Under steady forward
+thrust, ordinary top speed emerges where thrust balances drag. Choose
+`k` for the stock ship's desired equilibrium and keep it independent of
+engine thrust so upgrades can raise that speed. Braking adds thrust to the
+same drag that acts during coasting and lateral maneuvers.
+
+Cruise uses a separate drive that raises forward thrust against the same
+radial drag, yielding a higher equilibrium. The ordinary-flight entry gate
+uses an attainable fraction of ordinary forward equilibrium. Course steering,
+the selected thrust ramp, and drag-only manual dropout follow the Flight
+Range baseline below. Interaction-forced dropout remains a separate case.
+
+Manual flight and active local autopilot use the same deterministic motion
+model. The planner compares complete ordinary-flight and cruise arrival times,
+including alignment, the thrust ramp, dropout, and final braking. Short legs
+can brake before reaching cruise entry speed. Long legs can hold speed with
+enough thrust to offset drag. For a fly-through corner, long inbound legs can
+use an ordinary or cruise approach before entering the local turn. The corner
+planner reserves thrust for drag compensation while changing the velocity.
+The ship crosses the waypoint with nonzero velocity aimed along the outgoing
+leg. Consecutive compatible map moves use one selected trajectory, with an
+order boundary at each waypoint. The selected route retains its precise motion
+and observable boundaries through save and load.
+
+The numbered decision register records the earlier cap-based model, which
+still applies to those selected motion plans when restored from a save.
+
+#### Cruise thrust ramp
+
+The TASK-139 playtest selected a four-second ease-in as the default for the
+Godot Flight Range. The cruise drive engages at the ship's current speed and
+eases from ordinary forward thrust to 20 times that thrust over four seconds.
+Radial drag acts throughout, so the buildup changes how the ship accelerates
+while the balance of peak thrust and drag determines its eventual cruise speed.
+The half-second ramp remains available for comparison in the prototype.
+
+The selected Flight Range baseline arms at full ordinary forward thrust and
+engages cruise at the 90% maneuver threshold once alignment is ready, without
+a separate spool delay. Cruise steers the course with a turn-rate multiplier
+of maneuver threshold divided by current speed, capped at one. Dropping out
+removes cruise thrust and lets ordinary drag slow the ship to the maneuver
+threshold. In manual flight, **C** arms cruise, cancels arming, or starts
+dropout. The existing throttle target is suspended during cruise. In throttle
+mode, **X** clears the target and queues a full stop once drag has slowed the
+ship through dropout. The automatic route uses the same thrust ramp and
+drag-only slowdown before final braking.
+
+#### System span and routine travel
+
+Keep a **600–1,000 km outer span** for a populated system as the working scale.
+Place routine destinations **5–50 km apart**, so the distance across the
+entire system and the distance of an ordinary trip serve different pacing
+goals. The outer span follows the existing [system-scale anchors](system-local-coordinate-scale.md#meaning-and-player-mental-model).
+
+With the Flight Range trial settings, estimated straight stop-to-stop cruise
+trips take about **49–82 simulated seconds at 5 km** and **2:20–4:08 at 50 km**
+across the agile ship and freighter profiles. Those estimates include entry,
+the thrust ramp, drag-only dropout, and braking to rest. They support the
+routine spacing as a layout reference. Turning, docking, and gate traversal
+can add time to actual routes.
+
+The bundled ships use their authored **300 m/s stock ordinary equilibrium**
+and **10 m/s² stock forward acceleration** to calibrate the drag curve.
+The curve stays fixed as effective acceleration changes. For example,
+doubling forward acceleration raises ordinary equilibrium to about **426 m/s**.
+With the stock setup and a 20× drive, cruise equilibrium is about **1,355 m/s**.
+The table uses production planner times for an aligned, straight leg from
+rest to rest.
+
+| Travel band | Bundled ship example |
+| --- | --- |
+| Precision approach, 50–250 m | About 7.5–17 simulated seconds. |
+| Short local travel, 1–15 km | About 33 seconds at 1 km, 1:11 at 5 km, and 1:37 at 10 km. Cruise starts to compete near 15 km. |
+| Medium travel, 15–50 km | About 2:20 at 25 km and 2:43 at 50 km. Cruise saves about 11 seconds at 25 km and 71 seconds at 50 km. |
+| Long travel, 50–250 km | About 3:20 at 100 km and 5:10 at 250 km. |
+| Outer system span, 600–1,000 km | About 9:29–14:26 at 1× or 57–87 seconds at 10×. |
+
+The **5–50 km** routine spacing spans ordinary local trips and medium trips
+that benefit from cruise. These estimates assume an aligned departure, the
+90% gate, the four-second thrust ramp, drag-only dropout, and a fixed-heading
+stop. They do not determine map geometry or change the outer span.
+
+#### Independent directional thrust
+
+Manual flight and autopilot can use full longitudinal and lateral thrust at
+the same time. Each axis uses its own directional limit. For example, pressing
+**W + Q** applies full forward thrust and full left thrust, and an automatic
+maneuver can use the same combination. The resulting diagonal motion may
+settle at a slightly higher total speed than forward-only flight as the combined
+thrust balances drag.
+
+A ship normally authors one engine rating. Forward thrust uses that rating,
+and the default reverse and lateral strengths derive from it. Ship and engine
+designs can override individual forward, reverse, left, and right strengths
+for distinctive handling. Manual flight and autopilot use the same effective
+strengths. The default ratios, content schema, and mapping from existing ship
+definitions remain open for tuning and implementation design.
+
+#### Main-game integration
+
+Manual flight and order execution need one deterministic thrust-and-drag
+evaluator. Automatic planning predicts maneuvers with that same evaluator,
+and the movement owner publishes the committed trajectory to observation and
+interaction systems. Planning should retain event boundaries for the owner
+without scheduling one event per integration sample on long automatic legs.
+Check the numerical result and planning cost before using the new profiles
+across a populated system.
+
+Use existing authored ordinary speeds as stock equilibrium references and the
+20× cruise drive as the shared baseline. The first release can adopt the new
+drag defaults directly because the game has no published content to migrate.
+Manual cruise checks the ship's current nose against its velocity direction,
+with no fixed world heading. An already selected maneuver restored from a
+checkpoint retains its stored motion terms. New planning and manual inputs
+use the session's declared motion policy.
 
 ```mermaid
 flowchart LR

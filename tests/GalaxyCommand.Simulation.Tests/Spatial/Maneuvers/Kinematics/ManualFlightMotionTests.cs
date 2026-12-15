@@ -14,15 +14,17 @@ public sealed class ManualFlightMotionTests
         AnalyticManeuverSegment interval = Plan(State(0, 0), ManualFlightInput.Forward | ManualFlightInput.TurnRight);
 
         Assert.Equal(new ShipAngularRate(90_000), interval.AngularRate);
-        Assert.Equal(new ShipAcceleration(10_000, 0), interval.Acceleration);
+        Assert.InRange(interval.Acceleration.MillimetersPerSecondSquaredX, 9_500, 10_000);
+        Assert.True(interval.Acceleration.MillimetersPerSecondSquaredY < 0);
     }
 
     [Fact]
-    public void ReverseAndRightStrafeShareThePrecisionThrustBudget()
+    public void ReverseAndRightStrafeUseIndependentThrust()
     {
         AnalyticManeuverSegment interval = Plan(State(0, 0), ManualFlightInput.ReverseOrBrake | ManualFlightInput.StrafeRight);
 
-        Assert.Equal(new ShipAcceleration(-707, -707), interval.Acceleration);
+        Assert.InRange(interval.Acceleration.MillimetersPerSecondSquaredX, -2_000, -1_800);
+        Assert.InRange(interval.Acceleration.MillimetersPerSecondSquaredY, -1_500, -1_300);
     }
 
     [Fact]
@@ -35,13 +37,16 @@ public sealed class ManualFlightMotionTests
     }
 
     [Fact]
-    public void ThrottleReducesForwardSpeedWithoutBrakingSidewaysDrift()
+    public void ThrottleReducesForwardSpeedWhileRadialDragContinuesToSlowSidewaysDrift()
     {
         AnalyticManeuverSegment interval = Plan(State(10_000, -4_000), ManualFlightInput.None, target: 5_000);
+        AnalyticManeuverSegment coast = Plan(State(10_000, -4_000), ManualFlightInput.None);
         ShipVelocity velocity = interval.StateAt(interval.EndsAt).Velocity;
+        ShipVelocity coasting = coast.StateAt(coast.EndsAt).Velocity;
 
-        Assert.InRange(velocity.MillimetersPerSecondX, 5_000, 9_999);
-        Assert.Equal(-4_000, velocity.MillimetersPerSecondY);
+        Assert.InRange(velocity.MillimetersPerSecondX, 5_000, coasting.MillimetersPerSecondX - 1);
+        Assert.True(velocity.MillimetersPerSecondY > -4_000);
+        Assert.InRange(velocity.MillimetersPerSecondY, coasting.MillimetersPerSecondY - 1, coasting.MillimetersPerSecondY + 1);
     }
 
     [Fact]

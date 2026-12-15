@@ -379,7 +379,8 @@ public sealed class CargoCollectionOrderTests
     [Fact]
     public void PassivePickupStrictExitReleasesCapacityAndRestoredReentryStartsAFullNewTimer()
     {
-        using GameSession original = Create(collectorX: 4900, lifetime: 120000);
+        const ulong targetLifetime = 300_000;
+        using GameSession original = Create(collectorX: 4900, lifetime: targetLifetime);
         original.SubmitCommand(GameSessionTestFixture.Player, new MoveShipCommand(new(2), GameSessionTestFixture.Destination(100000, 0), OrderPlacement.ReplaceAll));
         original.AdvanceTo(new(4000));
         original.SubmitCommand(GameSessionTestFixture.Player,
@@ -408,7 +409,7 @@ public sealed class CargoCollectionOrderTests
             for (int boundary = 0; boundary < 64 && candidate.CaptureCargoCollectionProgress().Count == 0; boundary++)
             {
                 SimulationTime next = candidate.CaptureCheckpoint().Value!.Engine.Agenda.PendingEvents[0].Key.Timestamp;
-                Assert.True(next < new SimulationTime(60000));
+                Assert.True(next < new SimulationTime(targetLifetime));
                 candidate.AdvanceTo(next);
             }
             CargoCollectionProgressView restarted = Assert.Single(candidate.CaptureCargoCollectionProgress());
@@ -416,7 +417,7 @@ public sealed class CargoCollectionOrderTests
             Assert.Equal(1000UL, restarted.DueAt.Milliseconds - restarted.StartedAt.Milliseconds);
             candidate.AdvanceTo(new(restarted.DueAt.Milliseconds - 1));
             Assert.Empty(Cargo(candidate, 2).DiscreteItems);
-            candidate.AdvanceTo(new(60000));
+            candidate.AdvanceTo(restarted.DueAt);
             Assert.Single(Cargo(candidate, 2).DiscreteItems);
             Assert.Equal(ShipOrderStatus.Completed, Ship(candidate, 2).CurrentOrder!.Status);
             Assert.Equal(new EventGeneration(2), Assert.Single(candidate.CaptureCheckpoint().Value!.CargoCollectionAttempts!.Generations)!.Generation);

@@ -81,139 +81,108 @@ internal static class ManualFlightMotion
             && bounds.MinY >= -CoordinateLimit && bounds.MaxY <= CoordinateLimit;
     }
 
-    /// <summary>Evaluates one deterministic interval against the ship's motion and thrust budget.</summary>
+    /// <summary>Translates manual inputs into the shared deterministic thrust-and-drag interval.</summary>
     internal static AnalyticManeuverSegment PlanInterval(SimulationTime now, ShipKinematicState state,
         EffectiveShipManeuverCapability capability, ManualFlightInput input, long? targetForwardVelocity, bool brake,
         AnalyticManeuverSegment? previous = null)
     {
         PreciseManeuverRemainder remainder = previous?.EvaluatePrecise(now).Remainder ?? PreciseManeuverRemainder.Zero;
-        long maximum = checked((long)capability.MaximumSubCruiseSpeed.MillimetersPerSecond);
-        ulong speed = ManeuverVector.SpeedMagnitude(state.Velocity);
+        RadialFlightCapability radial = RadialFlightCapability.From(capability);
         int turning = Axis(input, ManualFlightInput.TurnRight, ManualFlightInput.TurnLeft);
         var angularRate = new ShipAngularRate(checked(turning * (long)capability.TurnRate.MillidegreesPerSecond));
-        ShipAcceleration acceleration;
-        if (brake || speed > (ulong)maximum)
-        {
-            // Entering manual flight above the sub-cruise limit uses the same
-            // initial braking rate as an unplanned cruise dropout.
-            long floor = speed > (ulong)maximum && !brake ? maximum : 0;
-            ulong rate = speed > (ulong)maximum
-                ? checked(2 * capability.PrimaryAcceleration.MillimetersPerSecondSquared)
-                : capability.PrecisionAcceleration.MillimetersPerSecondSquared;
-            acceleration = BrakeVector(state.Velocity, speed, floor, rate);
-            if (speed == 0) remainder = ClearVelocity(remainder);
-        }
-        else
-        {
-            acceleration = ResolveThrust(state, capability, input, targetForwardVelocity);
-            if (acceleration == ShipAcceleration.Zero && targetForwardVelocity is null)
-            {
-                acceleration = BrakeVector(state.Velocity, speed, 0, capability.PassiveDeceleration.MillimetersPerSecondSquared);
-                if (speed == 0) remainder = ClearVelocity(remainder);
-            }
-            acceleration = LimitSpeed(state.Velocity, remainder, acceleration, (ulong)maximum);
-        }
+        ShipHeading midpointHeading = MidpointHeading(state.Heading, remainder.Heading, angularRate, SampleDuration);
+        if (brake)
+            return ThrustAndDragMotion.PlanBrakeInterval(now, SampleDuration, state, remainder, radial.Drag,
+                RadialBrakeThrust(state.Velocity, midpointHeading, radial), angularRate);
 
-        return new AnalyticManeuverSegment(now, now.Add(SampleDuration), state, acceleration, angularRate)
-        {
-            StartRemainder = remainder,
-        };
+        ShipAcceleration thrust = ResolveThrust(state.Velocity, midpointHeading, radial, input, targetForwardVelocity);
+        return ThrustAndDragMotion.PlanThrustInterval(now, SampleDuration, state, remainder, radial.Drag, thrust, angularRate);
     }
 
     internal static long ForwardVelocity(ShipKinematicState state) => ManeuverHeadingProjection.ForwardVelocity(state.Heading, state.Velocity);
 
-    internal static long ClampTargetForwardVelocity(long target, EffectiveShipManeuverCapability capability)
-    {
-        long maximum = checked((long)capability.MaximumSubCruiseSpeed.MillimetersPerSecond);
-        return Math.Clamp(target, -maximum, maximum);
-    }
+    internal static long ClampTargetForwardVelocity(long target, EffectiveShipManeuverCapability capability) =>
+        ClampTargetForwardVelocity(target, RadialFlightCapability.From(capability));
 
-    /// <summary>Spends the available ship-relative thrust while respecting one budget for combined maneuver inputs.</summary>
-    private static ShipAcceleration ResolveThrust(ShipKinematicState state, EffectiveShipManeuverCapability capability,
+    private static long ClampTargetForwardVelocity(long target, RadialFlightCapability capability) => Math.Clamp(target,
+        -checked((long)capability.Drag.EquilibriumSpeed(capability.Reverse)), checked((long)capability.OrdinaryEquilibrium));
+
+    /// <summary>Uses each commanded axis at its own limit and compensates drag when holding a throttle target.</summary>
+    private static ShipAcceleration ResolveThrust(ShipVelocity velocity, ShipHeading heading, RadialFlightCapability capability,
         ManualFlightInput input, long? targetForwardVelocity)
     {
-        long primary = checked((long)capability.PrimaryAcceleration.MillimetersPerSecondSquared);
-        long precision = checked((long)capability.PrecisionAcceleration.MillimetersPerSecondSquared);
+        long positive = checked((long)capability.Forward);
+        long negative = -checked((long)capability.Reverse);
         long forward;
         if (targetForwardVelocity is { } target)
         {
-            Int128 difference = (Int128)ClampTargetForwardVelocity(target, capability) - ForwardVelocity(state);
-            forward = (long)Int128.Clamp(difference * FullScale / SampleDuration.Milliseconds, -precision, primary);
+            long longitudinal = ManeuverHeadingProjection.ForwardVelocity(heading, velocity);
+            long demand = ClampTargetForwardVelocity(target, capability);
+            // Brake to zero before applying propulsion in the opposite direction.
+            if (longitudinal != 0 && Math.Sign(longitudinal) != Math.Sign(demand)) demand = 0;
+            Int128 desired = ((Int128)demand - longitudinal) * FullScale / SampleDuration.Milliseconds;
+            ShipAcceleration coasting = capability.Drag.NetAccelerationAt(velocity, ShipAcceleration.Zero);
+            long dragAlongNose = ManeuverHeadingProjection.ForwardVelocity(heading,
+                new ShipVelocity(coasting.MillimetersPerSecondSquaredX, coasting.MillimetersPerSecondSquaredY));
+            forward = (long)Int128.Clamp(desired - dragAlongNose, negative, positive);
         }
         else
         {
             int instruction = Axis(input, ManualFlightInput.Forward, ManualFlightInput.ReverseOrBrake);
-            forward = instruction switch { 1 => primary, -1 => -precision, _ => 0 };
+            forward = instruction switch { 1 => positive, -1 => negative, _ => 0 };
         }
 
-        long lateral = Axis(input, ManualFlightInput.StrafeRight, ManualFlightInput.StrafeLeft) * precision;
-        var requested = new ShipRelativeThrustAllocation((ulong)Math.Max(forward, 0), Math.Min(forward, 0), lateral);
-        if (ManeuverHeadingProjection.TryProject(state.Heading, requested, capability.PrimaryAcceleration,
-                capability.PrecisionAcceleration, out ShipAcceleration acceleration)) return acceleration;
-
-        int scale = FindLegalScale(factor => ManeuverThrustEnvelope.Contains(Scale(requested, factor),
-            capability.PrimaryAcceleration, capability.PrecisionAcceleration));
-        if (!ManeuverHeadingProjection.TryProject(state.Heading, Scale(requested, scale), capability.PrimaryAcceleration,
-                capability.PrecisionAcceleration, out acceleration))
-            throw new InvalidOperationException("Manual flight thrust must fit the published acceleration range.");
-        return acceleration;
-    }
-
-    /// <summary>Brakes against the full velocity vector and limits acceleration to the requested ending speed.</summary>
-    private static ShipAcceleration BrakeVector(ShipVelocity velocity, ulong speed, long targetSpeed, ulong maximumRate)
-    {
-        if (speed <= (ulong)targetSpeed) return ShipAcceleration.Zero;
-
-        UInt128 rate = (UInt128)(speed - (ulong)targetSpeed) * FullScale / SampleDuration.Milliseconds;
-        UInt128 applied = UInt128.Min(maximumRate, rate);
-        return new ShipAcceleration(
-            checked((long)ManeuverKinematics.RoundSignedRatio(-(Int128)velocity.MillimetersPerSecondX * (Int128)applied, speed)),
-            checked((long)ManeuverKinematics.RoundSignedRatio(-(Int128)velocity.MillimetersPerSecondY * (Int128)applied, speed)));
-    }
-
-    /// <summary>Limits the endpoint; the complete constant-acceleration segment stays in the convex speed envelope.</summary>
-    private static ShipAcceleration LimitSpeed(ShipVelocity velocity, PreciseManeuverRemainder remainder,
-        ShipAcceleration acceleration, ulong maximum)
-    {
-        if (IsLegal(acceleration)) return acceleration;
-        int scale = FindLegalScale(factor => IsLegal(Scale(acceleration, factor)));
-        return Scale(acceleration, scale);
-
-        bool IsLegal(ShipAcceleration candidate) => ManeuverVector.SpeedMagnitude(new ShipVelocity(
-            EndComponent(velocity.MillimetersPerSecondX, remainder.VelocityX, candidate.MillimetersPerSecondSquaredX),
-            EndComponent(velocity.MillimetersPerSecondY, remainder.VelocityY, candidate.MillimetersPerSecondSquaredY))) <= maximum;
-    }
-
-    /// <summary>Finds the largest admitted integer per-mille factor for a thrust or velocity envelope.</summary>
-    private static int FindLegalScale(Func<int, bool> admissible)
-    {
-        int low = 0;
-        int high = FullScale;
-        while (low < high)
+        long lateral = Axis(input, ManualFlightInput.StrafeRight, ManualFlightInput.StrafeLeft) switch
         {
-            int middle = low + (high - low + 1) / 2;
-            if (admissible(middle)) low = middle;
-            else high = middle - 1;
-        }
-        return low;
+            1 => checked((long)capability.Right),
+            -1 => -checked((long)capability.Left),
+            _ => 0,
+        };
+        return ManeuverHeadingProjection.ProjectIndependent(heading, forward, lateral);
     }
 
-    private static long EndComponent(long velocity, long remainder, long acceleration) => checked((long)
-        ManeuverKinematics.RoundSignedRatio((Int128)velocity * FullScale + remainder
-            + (Int128)acceleration * SampleDuration.Milliseconds, FullScale));
+    /// <summary>Chooses the strongest opposing thrust that fits both signed ship-relative limits.</summary>
+    internal static ulong RadialBrakeThrust(ShipVelocity velocity, ShipHeading heading, RadialFlightCapability capability)
+    {
+        if (velocity == ShipVelocity.Zero) return 0;
+        return new RadialBrakeAxes(heading).Thrust(velocity, ManeuverVector.SpeedMagnitude(velocity), capability);
+    }
 
-    private static ShipRelativeThrustAllocation Scale(ShipRelativeThrustAllocation allocation, int factor) => new(
-        (ulong)((UInt128)allocation.PrimaryForwardMillimetersPerSecondSquared * (uint)factor / FullScale),
-        Scale(allocation.PrecisionForwardMillimetersPerSecondSquared, factor),
-        Scale(allocation.PrecisionLateralMillimetersPerSecondSquared, factor));
+    /// <summary>Uses one fixed heading basis for all radial brake samples until the hull turns.</summary>
+    internal readonly struct RadialBrakeAxes
+    {
+        private readonly ManeuverHeadingProjection.VelocityAxis forward;
+        private readonly ManeuverHeadingProjection.VelocityAxis lateral;
 
-    private static ShipAcceleration Scale(ShipAcceleration acceleration, int factor) => new(
-        Scale(acceleration.MillimetersPerSecondSquaredX, factor), Scale(acceleration.MillimetersPerSecondSquaredY, factor));
+        internal RadialBrakeAxes(ShipHeading heading)
+        {
+            forward = new ManeuverHeadingProjection.VelocityAxis(heading);
+            lateral = new ManeuverHeadingProjection.VelocityAxis(
+                new ShipHeading((heading.Millidegrees + 90_000) % ShipHeading.MillidegreesPerRevolution));
+        }
 
-    private static long Scale(long component, int factor) => (long)((Int128)component * factor / FullScale);
+        internal ulong Thrust(ShipVelocity velocity, ulong speed, RadialFlightCapability capability)
+        {
+            UInt128 forwardLimit = BrakeAxisLimit(forward.Project(velocity), speed, capability.Forward, capability.Reverse);
+            UInt128 lateralLimit = BrakeAxisLimit(lateral.Project(velocity), speed, capability.Right, capability.Left);
+            return (ulong)UInt128.Min((UInt128)long.MaxValue, UInt128.Min(forwardLimit, lateralLimit));
+        }
+    }
 
-    private static PreciseManeuverRemainder ClearVelocity(PreciseManeuverRemainder remainder) =>
-        new(remainder.PositionX, remainder.PositionY, 0, 0, remainder.Heading);
+    private static UInt128 BrakeAxisLimit(long component, ulong speed, ulong positiveThrust, ulong negativeThrust) =>
+        component == 0 ? UInt128.MaxValue :
+        (UInt128)(component < 0 ? positiveThrust : negativeThrust) * speed / (UInt128)Int128.Abs(component);
+
+    /// <summary>Projects commanded thrust halfway through the fixed interval, retaining fractional heading.</summary>
+    internal static ShipHeading MidpointHeading(ShipHeading heading, long remainder, ShipAngularRate angularRate,
+        SimulationDuration duration)
+    {
+        Int128 angle = 2 * ((Int128)heading.Millidegrees * FullScale + remainder)
+            + (Int128)angularRate.MillidegreesPerSecond * duration.Milliseconds;
+        Int128 revolution = (Int128)ShipHeading.MillidegreesPerRevolution * FullScale * 2;
+        Int128 normalized = (angle % revolution + revolution) % revolution;
+        return new ShipHeading((uint)ManeuverKinematics.RoundSignedRatio(normalized, 2 * FullScale));
+    }
 
     private static int Axis(ManualFlightInput input, ManualFlightInput positive, ManualFlightInput negative) =>
         ((input & positive) == 0 ? 0 : 1) - ((input & negative) == 0 ? 0 : 1);

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "scenarioId": "example.spatial-one-crowded",
   "basePreset": "spatial.one-crowded",
-  "basePresetVersion": 1,
+  "basePresetVersion": 2,
   "parameters": {
     "activeShipCount": 250,
     "factRetentionCapacity": 2500,

@@ -614,7 +614,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator : ISimulationRuntime<
         CheckpointValidationFailure? autonomousCargoFailure = ValidateAutonomousCargoSelection(checkpoint);
         if (autonomousCargoFailure is not null) return autonomousCargoFailure;
         CheckpointValidationFailure? movementFailure =
-            ValidateActiveMovementEvents(checkpoint);
+            ValidateActiveMovementEvents(checkpoint) ?? ValidateLinkedMoveCheckpoints(checkpoint);
         if (movementFailure is not null)
         {
             return movementFailure;

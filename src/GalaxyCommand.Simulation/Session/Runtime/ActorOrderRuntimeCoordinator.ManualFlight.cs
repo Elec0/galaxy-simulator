@@ -21,6 +21,10 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     /// <summary>Projects the current target at the simulation clock, including a partially completed adjustment interval.</summary>
     internal ManualFlightSnapshot? CaptureManualFlight() => _manualFlight is { } flight
         ? new(flight.ShipId, flight.Mode, CurrentThrottleTarget(flight, ResolveManeuverCapability(flight.ShipId)))
+        {
+            CruiseState = flight.CruiseState,
+            CruiseElapsed = ManualCruiseElapsed(flight),
+        }
         : null;
 
     /// <summary>Applies direct flight intent only from the session's exact player source.</summary>
@@ -35,6 +39,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             ReleaseManualFlightControlCommand release when IsManualFlightShip(release.ShipId) => ReleaseManualFlight(),
             SetManualFlightModeCommand mode when IsManualFlightShip(mode.ShipId) && Enum.IsDefined(mode.Mode) => ChangeFlightMode(mode.Mode),
             SetManualFlightInputCommand input when IsManualFlightShip(input.ShipId) && (input.Input & ~AllFlightInputs) == 0 => ChangeFlightInput(input.Input),
+            ToggleManualCruiseCommand cruise when IsManualFlightShip(cruise.ShipId) => ChangeManualCruise(),
             _ => new(CommandResult.Rejected(CommandRejectionCodes.InvalidState, "The action requires the currently piloted ship and valid flight controls.")),
         };
     }
@@ -58,7 +63,10 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         ManualFlightMode mode = _manualFlight?.Mode ?? ManualFlightMode.Momentary;
         EffectiveShipManeuverCapability capability = ResolveManeuverCapability(ship);
         ManualFlightState next = NewManualFlight(ship, mode, state, capability);
-        (AnalyticManeuverSegment interval, SimulationTime? boundaryAt) = PrepareManualInterval(next, state, capability);
+        AnalyticManeuverSegment? coastSample = oldMotion is ShipSpatialState.AnalyticManeuver coasting
+            ? coasting.Maneuver.Plan.RadialSampleAt(CurrentTime)
+            : null;
+        (AnalyticManeuverSegment interval, SimulationTime? boundaryAt) = PrepareManualInterval(next, state, capability, coastSample);
 
         if (oldMotion is ShipSpatialState.Moving)
         {
@@ -100,6 +108,10 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     private void CommitManualRelease(List<ShipOrderTransition> transitions, List<GameFactProposal> facts)
     {
         ShipId ship = _manualFlight!.ShipId;
+        if (_movement.GetState(ship) is not ShipSpatialState.InteractionControlled motion)
+            throw new InvalidOperationException("The active manual flight motion is missing at release.");
+        // Resume a radial coast from the same exact state even though releasing ownership publishes rounded state.
+        PreciseManeuverRemainder remainder = motion.Interval.EvaluatePrecise(CurrentTime).Remainder;
         if (!_movement.TryReleaseInteractionMotion(ship, ManualMotionOwner, _movement.GetSpatialRevision(ship)!.Value,
             CurrentTime, out _)) throw new InvalidOperationException("The active manual flight motion is missing at release.");
         _controlledMotionShips.Remove(ship);
@@ -107,8 +119,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         LastManualFlightBoundaryStop = null;
         _orders.EndOverride(ship, ScriptedOverrideReleasePolicy.CancelOutstanding, transitions, ShipOrderReason.ResumingAfterManualFlight);
         _control.EndOverride(ship);
-        StartOrContinueOrders(ship, transitions, facts);
-        if (!_orders.HasActive(ship)) StartPassiveDrag(ship);
+        StartOrContinueOrders(ship, transitions, facts, remainder);
+        if (!_orders.HasActive(ship)) StartPassiveDrag(ship, remainder);
     }
 
     private GameplayCommandHandlingResult ReleaseManualFlight()
@@ -129,7 +141,11 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         if (mode == flight.Mode) return new(CommandResult.Accepted());
         LastManualFlightBoundaryStop = null;
         CommitManualInterval(NewManualFlight(flight.ShipId, mode, RequireManualKinematics(flight.ShipId),
-            ResolveManeuverCapability(flight.ShipId)));
+            ResolveManeuverCapability(flight.ShipId)) with
+        {
+            CruiseState = flight.CruiseState,
+            CruiseStartedAt = flight.CruiseStartedAt,
+        });
         return new(CommandResult.Accepted());
     }
 
@@ -139,6 +155,11 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         ManualFlightState flight = _manualFlight!;
         if (input == flight.Input) return new(CommandResult.Accepted());
         if (input != ManualFlightInput.None) LastManualFlightBoundaryStop = null;
+        if (flight.CruiseState != ManualCruiseState.Off)
+        {
+            ChangeManualCruiseInput(flight, input);
+            return new(CommandResult.Accepted());
+        }
         long? target = CurrentThrottleTarget(flight, ResolveManeuverCapability(flight.ShipId));
         bool brake = flight.Mode == ManualFlightMode.Momentary && input.HasFlag(ManualFlightInput.ReverseOrBrake)
             && (flight.Input.HasFlag(ManualFlightInput.ReverseOrBrake)
@@ -170,10 +191,16 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         CommitManualInterval(flight);
     }
 
-    /// <summary>Commits a planned stop at the last valid timestamp even when it is also the advance target.</summary>
-    private void CompleteManualBoundaryIfDue()
+    /// <summary>Publishes coordinate stops and cruise transitions even when the sample ends at the advance target.</summary>
+    private void CompleteManualFlightBoundaryIfDue()
     {
-        if (_manualFlight is not { EnvelopeStopAt: { } stop } flight || stop != CurrentTime) return;
+        if (_manualFlight is not { } flight) return;
+        if (flight.EnvelopeStopAt != CurrentTime)
+        {
+            if (flight.CruiseState is ManualCruiseState.Armed or ManualCruiseState.Dropout)
+                RenewManualFlightIfDue();
+            return;
+        }
         var motion = (ShipSpatialState.InteractionControlled)_movement.GetState(flight.ShipId)!;
         (ShipKinematicState state, PreciseManeuverRemainder remainder) = motion.Interval.EvaluatePrecise(CurrentTime);
         var request = new InteractionMotionRequest(flight.ShipId, StationaryManualInterval(state, remainder),
@@ -189,7 +216,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         ShipId ship = flight.ShipId;
         var motion = (ShipSpatialState.InteractionControlled)_movement.GetState(ship)!;
         EffectiveShipManeuverCapability capability = ResolveManeuverCapability(ship);
-        (AnalyticManeuverSegment interval, SimulationTime? boundaryAt) = PrepareManualInterval(flight, RequireManualKinematics(ship),
+        ShipKinematicState state = RequireManualKinematics(ship);
+        flight = AdvanceManualCruisePhase(flight, state, capability);
+        (AnalyticManeuverSegment interval, SimulationTime? boundaryAt) = PrepareManualInterval(flight, state,
             capability, motion.Interval);
         SpatialRevision revision = _movement.GetSpatialRevision(ship)!.Value;
         bool stopsNow = boundaryAt == CurrentTime;
@@ -204,8 +233,10 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     private (AnalyticManeuverSegment Interval, SimulationTime? BoundaryAt) PrepareManualInterval(ManualFlightState flight,
         ShipKinematicState state, EffectiveShipManeuverCapability capability, AnalyticManeuverSegment? previous = null)
     {
-        AnalyticManeuverSegment interval = ManualFlightMotion.PlanInterval(CurrentTime, state, capability, flight.Input,
-            CurrentThrottleTarget(flight, capability), flight.MomentaryBrake || flight.FullStop, previous);
+        AnalyticManeuverSegment interval = flight.CruiseState == ManualCruiseState.Off
+            ? ManualFlightMotion.PlanInterval(CurrentTime, state, capability, flight.Input,
+                CurrentThrottleTarget(flight, capability), flight.MomentaryBrake || flight.FullStop, previous)
+            : PlanManualCruiseInterval(CurrentTime, flight, state, capability, previous);
         SimulationTime? boundary = ManualFlightMotion.FindLastValidTimeBeforeEnvelopeExit(interval);
         if (boundary is not { } stop) return (interval, null);
         if (stop == CurrentTime) return (StationaryManualInterval(state, interval.StartRemainder ?? PreciseManeuverRemainder.Zero), stop);
@@ -242,17 +273,20 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         _stopForManualFlightPause = true;
     }
 
-    /// <summary>Adjusts the same fraction of each ship's speed range per simulated second.</summary>
+    /// <summary>Adjusts the same fraction of each ship's speed range per simulated second of ordinary flight.</summary>
     private long? CurrentThrottleTarget(ManualFlightState flight, EffectiveShipManeuverCapability capability)
     {
         if (flight.TargetVelocity is not { } target) return null;
         if (flight.FullStop) return 0;
+        if (flight.CruiseState != ManualCruiseState.Off) return target;
         ManualFlightInput effective = flight.Input & ~flight.SuppressedThrottleInputs;
         int direction = (effective.HasFlag(ManualFlightInput.Forward) ? 1 : 0)
             - (effective.HasFlag(ManualFlightInput.ReverseOrBrake) ? 1 : 0);
         ulong elapsed = CurrentTime.Milliseconds - flight.AdjustedAt.Milliseconds;
+        // Restored legacy targets remain exact until the pilot chooses to change them.
+        if (direction == 0 || elapsed == 0) return target;
         Int128 adjusted = (Int128)target
-            + direction * (Int128)capability.MaximumSubCruiseSpeed.MillimetersPerSecond * elapsed / MillisecondsPerThrottleRange;
+            + direction * (Int128)RadialFlightCapability.From(capability).OrdinaryEquilibrium * elapsed / MillisecondsPerThrottleRange;
         return ManualFlightMotion.ClampTargetForwardVelocity((long)Int128.Clamp(adjusted, long.MinValue, long.MaxValue), capability);
     }
 
@@ -265,9 +299,12 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         && motion.Owner == ManualMotionOwner && _movement.GetSpatialRevision(ship) is { Value: < ulong.MaxValue }
         && _control.Capture(ship).Revision.Value < ulong.MaxValue;
 
-    /// <summary>Captures the held throttle setting and durable stop request without replaying hardware state after load.</summary>
+    /// <summary>Captures the throttle setting, durable stop request and cruise phase without replaying hardware state after load.</summary>
     internal ManualFlightCheckpoint? CaptureManualFlightCheckpoint() => _manualFlight is { } flight
         ? new(flight.ShipId, flight.Mode, CurrentThrottleTarget(flight, ResolveManeuverCapability(flight.ShipId)), flight.FullStop)
+        {
+            Cruise = flight.CruiseState == ManualCruiseState.Off ? null : new(flight.CruiseState, flight.CruiseStartedAt),
+        }
         : null;
 
     /// <summary>Joins motion and control ownership before neutralizing held input at the unchanged checkpoint time.</summary>
@@ -288,15 +325,24 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             || controllers[0].TemporaryOverride?.Matches(source) != true
             || _lifecycle.GetShip(flight.ShipId)?.PrincipalId != PlayerObserverPrincipalId
             || !Enum.IsDefined(flight.Mode) || (flight.Mode == ManualFlightMode.Throttle) != flight.TargetVelocityMillimetersPerSecond.HasValue
-            || flight.FullStop && flight.TargetVelocityMillimetersPerSecond != 0)
+            || flight.FullStop && flight.TargetVelocityMillimetersPerSecond != 0
+            || !IsValidManualCruiseCheckpoint(flight))
             return new(path, "Manual flight mode, ship, and ownership are inconsistent with the saved world.");
 
         long? target = flight.TargetVelocityMillimetersPerSecond;
-        if (target is { } value && value != ManualFlightMotion.ClampTargetForwardVelocity(value, ResolveManeuverCapability(flight.ShipId)))
+        EffectiveShipManeuverCapability capability = ResolveManeuverCapability(flight.ShipId);
+        // Before radial drag, reverse targets used the symmetric authored speed range.
+        if (target is { } value && Int128.Abs(value) > capability.MaximumSubCruiseSpeed.MillimetersPerSecond
+            && value != ManualFlightMotion.ClampTargetForwardVelocity(value, capability))
             return new(path, "The throttle target is outside the controlled ship's speed range.");
         try
         {
-            CommitManualInterval(new(flight.ShipId, flight.Mode, ManualFlightInput.None, target, CurrentTime, false, flight.FullStop));
+            var restored = new ManualFlightState(flight.ShipId, flight.Mode, ManualFlightInput.None, target, CurrentTime, false, flight.FullStop,
+                CruiseState: flight.Cruise?.State ?? ManualCruiseState.Off, CruiseStartedAt: flight.Cruise?.StartedAt);
+            if (CanRetainManualCruiseSample(restored, owned.Interval, capability))
+                _manualFlight = restored;
+            else
+                CommitManualInterval(restored);
             _controlledMotionShips.Add(flight.ShipId);
             return null;
         }
@@ -317,5 +363,6 @@ internal sealed partial class ActorOrderRuntimeCoordinator
 
     private sealed record ManualFlightState(ShipId ShipId, ManualFlightMode Mode, ManualFlightInput Input,
         long? TargetVelocity, SimulationTime AdjustedAt, bool MomentaryBrake, bool FullStop,
-        ManualFlightInput SuppressedThrottleInputs = ManualFlightInput.None, SimulationTime? EnvelopeStopAt = null);
+        ManualFlightInput SuppressedThrottleInputs = ManualFlightInput.None, SimulationTime? EnvelopeStopAt = null,
+        ManualCruiseState CruiseState = ManualCruiseState.Off, SimulationTime? CruiseStartedAt = null);
 }

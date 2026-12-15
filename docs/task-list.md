@@ -40,13 +40,13 @@ No task is currently queued.
 
 ## Future parking lot
 
-<a id="task-139"></a>
+<a id="task-140"></a>
 
-- [ ] **TASK-139: Reconcile active braking with passive drag**
-  - Resolve cases where a ship stops faster by coasting than by actively
-    braking. Define and verify the shared behavior for automatic and manually
-    flown ships, including stopping times and distances.
-  - Context: [Ship braking model](architecture/ship-maneuver-kinematics.md#braking-model)
+- [ ] **TASK-140: Keep the session responsive during fleet order bursts**
+  - Evaluate how to bound synchronous planning latency when many orders arrive
+    at one simulation boundary. Preserve exact motion, admission order, and
+    deterministic commit across work layouts.
+  - Build on [TASK-139](#task-139) and its [fleet measurements](validation/thrust-and-drag-prototype.md#fleet-planning-cost).
 
 <a id="task-135"></a>
 
@@ -744,13 +744,25 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-139"></a>
+
+- [x] **TASK-139: Reconcile active braking with passive drag**
+  - Added shared deterministic thrust, drag, and braking for manual flight,
+    cruise, coasting, and autopilot. Preserved precise control handoffs and
+    selected movement across save and load.
+  - Added map fly-through routes, tuned local corner approaches, and measured
+    travel bands and fleet planning cost. Reduced trial allocations and
+    derived sweep geometry and checkpoint rates from stored motion samples.
+  - [TASK-140](#task-140) covers remaining planning latency for fleet bursts.
+  - [Thrust and drag design](architecture/ship-maneuver-kinematics.md#proposed-thrust-and-drag-model) · [Playtest and fleet measurements](validation/thrust-and-drag-prototype.md)
+
 <a id="task-137"></a>
 
 - [x] **TASK-137: Add direct manual flight for player-owned ships**
   - Implemented manual takeover, ship switching, momentary and throttle modes,
     suspended-order editing and resumption, camera follow, configurable pacing,
     save and load continuity, and coordinate-limit stops.
-  - Built on [TASK-138](#task-138). [TASK-139](#task-139) tracks the shared
+  - Built on [TASK-138](#task-138). [TASK-139](#task-139) delivered the shared
     braking and drag follow-up.
   - Context: [Manual flight](direction/player-experience.md#manual-flight)
 

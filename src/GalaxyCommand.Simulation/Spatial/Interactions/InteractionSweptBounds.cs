@@ -57,23 +57,29 @@ internal static class InteractionSweptBoundsQuery
         var start = new SimulationTime(Math.Max(from.Milliseconds, plan.StartsAt.Milliseconds));
         var end = new SimulationTime(Math.Min(through.Milliseconds, plan.EndsAt.Milliseconds));
         if (end < start) return null;
-        SimulationTime[] boundaries = plan.InteractionCurves.Select(curve => curve.StartsAt).Append(plan.EndsAt).Distinct().ToArray();
+
         InteractionSweptBounds? bounds = null;
-        foreach (InteractionPhaseCurve curve in plan.InteractionCurves)
+        for (int index = plan.FirstInteractionCurveEndingAfter(start); index < plan.InteractionCurves.Count; index++)
         {
-            var a = new SimulationTime(Math.Max(start.Milliseconds, curve.StartsAt.Milliseconds));
-            var b = new SimulationTime(Math.Min(end.Milliseconds, curve.EndsAt.Milliseconds));
-            if (b < a || (a == b && boundaries.Contains(a))) continue;
-            if (Find(curve, a, b) is { } phase) bounds = Union(bounds, phase);
+            SimulationTime begins = plan.InteractionCurveStartsAt(index);
+            if (begins > end) break;
+
+            if (begins >= start && begins < plan.EndsAt)
+                bounds = IncludePosition(bounds, plan.StateAt(begins).Position);
+
+            var a = new SimulationTime(Math.Max(start.Milliseconds, begins.Milliseconds));
+            var b = new SimulationTime(Math.Min(end.Milliseconds, plan.InteractionCurveEndsAt(index).Milliseconds));
+            // Use the committed point for an isolated original boundary, leaving closed curve bounds intact elsewhere.
+            if (b < a || (a == b && a == begins)) continue;
+            if (Find(plan.InteractionCurves[index], a, b) is { } phase) bounds = Union(bounds, phase);
         }
-        foreach (SimulationTime boundary in boundaries.Where(time => time >= start && time <= end))
-        {
-            SystemPosition position = plan.StateAt(boundary).Position;
-            bounds = Union(bounds, new InteractionSweptBounds(position.SystemId,
-                position.Position.X.Units, position.Position.Y.Units, position.Position.X.Units, position.Position.Y.Units));
-        }
-        return bounds;
+
+        return end == plan.EndsAt ? IncludePosition(bounds, plan.StateAt(end).Position) : bounds;
     }
+
+    private static InteractionSweptBounds IncludePosition(InteractionSweptBounds? bounds, SystemPosition position) =>
+        Union(bounds, new InteractionSweptBounds(position.SystemId, position.Position.X.Units, position.Position.Y.Units,
+            position.Position.X.Units, position.Position.Y.Units));
 
     /// <summary>Endpoints and the derivative's single zero bound each exact quadratic axis, including fractional extrema.</summary>
     private static (BigInteger Min, BigInteger Max) Axis(BigInteger[] coefficients, BigInteger denominator,

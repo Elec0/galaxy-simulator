@@ -57,7 +57,7 @@ public sealed class GameSessionTerminalManeuverTests
                 requestedHeading));
 
         GameShipSnapshot started = Assert.Single(session.CaptureSnapshot().Ships);
-        Assert.Equal(BoundedTerminalPlanKind.StationaryTurn, started.Maneuver?.PlanKind);
+        Assert.Equal(ManeuverPhaseKind.Turn, started.Maneuver?.CurrentPhase?.Kind);
         Assert.Equal(ShipOrderStatus.Active, started.CurrentOrder?.Status);
 
         AdvanceThroughManeuver(session);
@@ -110,86 +110,51 @@ public sealed class GameSessionTerminalManeuverTests
     }
 
     [Fact]
-    public void ReplacementDuringCruisePreservesSpeedThenUsesForcedDropoutBrake()
+    public void ReplacementDuringCruisePreservesSpeedThenUsesRadialDragForDropout()
     {
-        GameSession session = CreateSession();
-        session.SubmitCommand(
-            GameSessionTestFixture.Player,
-            new MoveShipCommand(
-                GameSessionTestFixture.Ship,
-                GameSessionTestFixture.Destination(100_000, 0),
-                OrderPlacement.ReplaceAll));
-        TerminalManeuverSnapshot accelerating = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        session.AdvanceTo(accelerating.NextBoundary!.Timestamp);
-        TerminalManeuverSnapshot spooling = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        session.AdvanceTo(spooling.NextBoundary!.Timestamp);
-        TerminalManeuverSnapshot cruising = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        Assert.Equal(ManeuverPhaseKind.CruiseTravel, cruising.CurrentPhase?.Kind);
-        session.AdvanceTo(new SimulationTime(50_000));
+        using GameSession session = StartCruisingSession();
+        GameShipSnapshot before = Assert.Single(session.CaptureSnapshot().Ships);
+        SimulationTime replacedAt = session.CurrentTime;
 
-        session.SubmitCommand(
-            GameSessionTestFixture.Player,
-            new MoveShipCommand(
-                GameSessionTestFixture.Ship,
-                GameSessionTestFixture.Destination(1_000_000, 0),
-                OrderPlacement.ReplaceAll));
+        ReplaceWithLongRoute(session);
 
         GameShipSnapshot interrupted = Assert.Single(session.CaptureSnapshot().Ships);
-        TerminalManeuverSnapshot dropout = Assert.IsType<TerminalManeuverSnapshot>(
-            interrupted.Maneuver);
-        Assert.Equal(
-            BoundedTerminalPlanKind.ForcedCruiseDropoutTerminal,
-            dropout.PlanKind);
-        Assert.Equal(
-            ManeuverPhaseKind.CruiseDropoutBrake,
-            dropout.CurrentPhase?.Kind);
-        Assert.Equal(new ShipVelocity(1_000_000, 0), interrupted.Velocity);
-        Assert.Equal(new SimulationTime(50_000), dropout.CurrentPhase?.StartsAt);
-        Assert.Equal(new SimulationTime(85_000), dropout.CurrentPhase?.EndsAt);
-        ShipCruiseDroppedOutFact droppedOut =
-            Assert.IsType<ShipCruiseDroppedOutFact>(
-                Assert.Single(
-                    session.ReadFactsAfter(null, 32).Facts,
-                    envelope => envelope.Fact is ShipCruiseDroppedOutFact).Fact);
-        Assert.Equal(cruising.MotionId, droppedOut.MotionId);
-        Assert.Equal(new ShipVelocity(1_000_000, 0), droppedOut.Velocity);
-        Assert.Equal(new SimulationTime(50_000), droppedOut.DroppedOutAt);
+        TerminalManeuverSnapshot dropout = Assert.IsType<TerminalManeuverSnapshot>(interrupted.Maneuver);
+        Assert.Equal(BoundedTerminalPlanKind.RadialRoute, dropout.PlanKind);
+        Assert.Equal(ManeuverPhaseKind.CruiseDropoutBrake, dropout.CurrentPhase?.Kind);
+        Assert.Equal(before.Position, interrupted.Position);
+        Assert.Equal(before.Velocity, interrupted.Velocity);
+        Assert.Equal(replacedAt, dropout.CurrentPhase?.StartsAt);
+        ShipCruiseDroppedOutFact droppedOut = Assert.Single(session.ReadFactsAfter(null, 32).Facts
+            .Select(envelope => envelope.Fact).OfType<ShipCruiseDroppedOutFact>());
+        Assert.Equal(before.Maneuver!.MotionId, droppedOut.MotionId);
+        Assert.Equal(before.Velocity, droppedOut.Velocity);
+        Assert.Equal(replacedAt, droppedOut.DroppedOutAt);
 
-        session.AdvanceTo(new SimulationTime(67_500));
-        Assert.Equal(
-            new ShipVelocity(650_000, 0),
-            Assert.Single(session.CaptureSnapshot().Ships).Velocity);
+        var afterFirstSample = new SimulationTime(replacedAt.Milliseconds + 50);
+        session.AdvanceTo(afterFirstSample);
+        Assert.True(Assert.Single(session.CaptureSnapshot().Ships).Velocity.MillimetersPerSecondX
+            < before.Velocity.MillimetersPerSecondX);
         session.AdvanceTo(dropout.NextBoundary!.Timestamp);
-        GameShipSnapshot atSubCruise = Assert.Single(
-            session.CaptureSnapshot().Ships);
-        Assert.Equal(new ShipVelocity(300_000, 0), atSubCruise.Velocity);
-        Assert.Equal(
-            ManeuverPhaseKind.MovingSpool,
-            atSubCruise.Maneuver?.CurrentPhase?.Kind);
+        GameShipSnapshot atManeuverSpeed = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.InRange(atManeuverSpeed.Velocity.MillimetersPerSecondX, 269_000, 270_000);
 
         AdvanceThroughManeuver(session);
-        Assert.True(ManeuverArrival.EvaluateTerminal(
-            new ShipKinematicState(
-                Assert.IsType<SystemPosition>(
-                    Assert.Single(session.CaptureSnapshot().Ships).Position),
-                Assert.Single(session.CaptureSnapshot().Ships).Velocity,
-                Assert.Single(session.CaptureSnapshot().Ships).Heading),
-            GameSessionTestFixture.Position(1_000_000, 0),
-            requestedHeading: null).IsSatisfied);
-        Assert.DoesNotContain(
-            session.EventRecords,
-            record => record.Generation == cruising.Generation
-                && record.Timestamp > new SimulationTime(50_000));
+        GameShipSnapshot arrived = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.Equal(GameSessionTestFixture.Position(1_000_000, 0), arrived.Position);
+        Assert.Equal(ShipVelocity.Zero, arrived.Velocity);
+        Assert.DoesNotContain(session.EventRecords,
+            record => record.Generation == before.Maneuver.Generation && record.Timestamp > replacedAt);
     }
 
     [Fact]
     public void CheckpointRestoreDuringForcedDropoutPreservesContinuation()
     {
-        GameSession uninterrupted = StartForcedDropoutReplacement();
-        uninterrupted.AdvanceTo(new SimulationTime(67_500));
+        using GameSession uninterrupted = StartCruisingSession();
+        ReplaceWithLongRoute(uninterrupted);
+        uninterrupted.AdvanceTo(new SimulationTime(uninterrupted.CurrentTime.Milliseconds + 1_000));
+        Assert.Equal(ManeuverPhaseKind.CruiseDropoutBrake,
+            Assert.Single(uninterrupted.CaptureSnapshot().Ships).Maneuver?.CurrentPhase?.Kind);
         int recordedEventCountAtCheckpoint = uninterrupted.EventRecords.Count;
         GameSessionCheckpoint checkpoint = Assert.IsType<GameSessionCheckpoint>(
             uninterrupted.CaptureCheckpoint().Value);
@@ -216,135 +181,85 @@ public sealed class GameSessionTerminalManeuverTests
     }
 
     [Fact]
-    public void ReplacementDuringSpoolRequiresOneFreshCompleteSpool()
+    public void ReplacementDuringTheCruiseRampInvalidatesTheOldSchedule()
     {
-        GameSession session = CreateSession();
-        session.SubmitCommand(
-            GameSessionTestFixture.Player,
-            new MoveShipCommand(
-                GameSessionTestFixture.Ship,
-                GameSessionTestFixture.Destination(100_000, 0),
-                OrderPlacement.ReplaceAll));
-        TerminalManeuverSnapshot accelerating = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        session.AdvanceTo(accelerating.NextBoundary!.Timestamp);
-        TerminalManeuverSnapshot originalSpool = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        Assert.Equal(ManeuverPhaseKind.MovingSpool, originalSpool.CurrentPhase?.Kind);
-        session.AdvanceTo(new SimulationTime(35_000));
+        using GameSession session = StartCruisingSession(elapsedInCruise: 2_000);
+        GameShipSnapshot ramping = Assert.Single(session.CaptureSnapshot().Ships);
+        SimulationTime replacedAt = session.CurrentTime;
 
-        session.SubmitCommand(
-            GameSessionTestFixture.Player,
-            new MoveShipCommand(
-                GameSessionTestFixture.Ship,
-                GameSessionTestFixture.Destination(200_000, 0),
-                OrderPlacement.ReplaceAll));
+        ReplaceWithLongRoute(session);
 
-        TerminalManeuverSnapshot replacement = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        Assert.NotEqual(originalSpool.MotionId, replacement.MotionId);
-        Assert.Equal(originalSpool.Generation.Next(), replacement.Generation);
-        Assert.Equal(BoundedTerminalPlanKind.CruiseTerminal, replacement.PlanKind);
-        Assert.Equal(ManeuverPhaseKind.MovingSpool, replacement.CurrentPhase?.Kind);
-        Assert.Equal(new SimulationTime(35_000), replacement.CurrentPhase?.StartsAt);
-        Assert.Equal(new SimulationTime(45_000), replacement.CurrentPhase?.EndsAt);
+        GameShipSnapshot replacement = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.NotEqual(ramping.Maneuver!.MotionId, replacement.Maneuver!.MotionId);
+        Assert.Equal(ramping.Maneuver.Generation.Next(), replacement.Maneuver.Generation);
+        Assert.Equal(ManeuverPhaseKind.CruiseDropoutBrake, replacement.Maneuver.CurrentPhase?.Kind);
+        Assert.Equal(ramping.Velocity, replacement.Velocity);
+        Assert.Single(session.ReadFactsAfter(null, 64).Facts.Select(entry => entry.Fact).OfType<ShipCruiseEnteredFact>());
 
-        session.AdvanceTo(originalSpool.NextBoundary!.Timestamp);
-        Assert.Equal(
-            ManeuverPhaseKind.MovingSpool,
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver?.CurrentPhase?.Kind);
-        Assert.DoesNotContain(
-            session.ReadFactsAfter(null, 32).Facts,
-            envelope => envelope.Fact is ShipCruiseEnteredFact);
+        AdvanceThroughManeuver(session);
+        ShipCruiseEnteredFact[] entries = session.ReadFactsAfter(null, 64).Facts
+            .Select(entry => entry.Fact).OfType<ShipCruiseEnteredFact>().ToArray();
+        Assert.Equal(2, entries.Length);
+        Assert.Equal(replacement.Maneuver.MotionId, entries[1].MotionId);
+        Assert.True(entries[1].EnteredAt > replacement.Maneuver.NextBoundary!.Timestamp);
+        Assert.DoesNotContain(session.EventRecords,
+            record => record.Generation == ramping.Maneuver.Generation && record.Timestamp > replacedAt);
+    }
 
-        session.AdvanceTo(replacement.NextBoundary!.Timestamp);
-        ShipCruiseEnteredFact entered = Assert.IsType<ShipCruiseEnteredFact>(
-            Assert.Single(
-                session.ReadFactsAfter(null, 32).Facts,
-                envelope => envelope.Fact is ShipCruiseEnteredFact).Fact);
-        Assert.Equal(replacement.MotionId, entered.MotionId);
+    [Fact]
+    public void ReplacementDuringDropoutKeepsTheRemainingDragPhase()
+    {
+        using GameSession session = StartCruisingSession();
+        ReplaceWithLongRoute(session);
+        session.AdvanceTo(new SimulationTime(session.CurrentTime.Milliseconds + 1_000));
+        GameShipSnapshot before = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.Equal(ManeuverPhaseKind.CruiseDropoutBrake, before.Maneuver?.CurrentPhase?.Kind);
+
+        ReplaceWithLongRoute(session);
+
+        GameShipSnapshot after = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.Equal(ManeuverPhaseKind.CruiseDropoutBrake, after.Maneuver?.CurrentPhase?.Kind);
+        Assert.Equal(before.Position, after.Position);
+        Assert.Equal(before.Velocity, after.Velocity);
+        Assert.Single(session.ReadFactsAfter(null, 64).Facts.Select(entry => entry.Fact).OfType<ShipCruiseDroppedOutFact>());
     }
 
     [Fact]
     public void CruiseBoundariesPublishEntryAndPlannedDropoutFacts()
     {
-        GameSession session = CreateSession();
+        using GameSession session = StartCruisingSession(elapsedInCruise: 0);
+        GameShipSnapshot cruising = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.Equal(BoundedTerminalPlanKind.RadialRoute, cruising.Maneuver?.PlanKind);
+        Assert.InRange(cruising.Velocity.MillimetersPerSecondX, 270_000, 270_500);
 
-        session.SubmitCommand(
-            GameSessionTestFixture.Player,
-            new MoveShipCommand(
-                GameSessionTestFixture.Ship,
-                GameSessionTestFixture.Destination(100_000, 0),
-                OrderPlacement.ReplaceAll));
+        ShipCruiseEnteredFact entered = Assert.Single(session.ReadFactsAfter(null, 32).Facts
+            .Select(envelope => envelope.Fact).OfType<ShipCruiseEnteredFact>());
+        Assert.Equal(cruising.Maneuver!.MotionId, entered.MotionId);
+        Assert.Equal(cruising.Position, entered.Position);
+        Assert.Equal(cruising.Velocity, entered.Velocity);
+        Assert.Equal(cruising.Maneuver.CurrentPhase!.Value.StartsAt, entered.EnteredAt);
+        Assert.Equal(cruising.CurrentOrder?.Id, entered.OrderId);
 
-        TerminalManeuverSnapshot started = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        Assert.Equal(BoundedTerminalPlanKind.CruiseTerminal, started.PlanKind);
-        Assert.Equal(ManeuverPhaseKind.Accelerate, started.CurrentPhase?.Kind);
-
-        session.AdvanceTo(started.NextBoundary!.Timestamp);
-        TerminalManeuverSnapshot spooling = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        Assert.Equal(ManeuverPhaseKind.MovingSpool, spooling.CurrentPhase?.Kind);
-
-        session.AdvanceTo(spooling.NextBoundary!.Timestamp);
-        GameShipSnapshot cruisingShip = Assert.Single(
-            session.CaptureSnapshot().Ships);
-        Assert.Equal(
-            ManeuverPhaseKind.CruiseTravel,
-            cruisingShip.Maneuver?.CurrentPhase?.Kind);
-        Assert.Equal(new ShipVelocity(1_000_000, 0), cruisingShip.Velocity);
-        ShipCruiseEnteredFact entered = Assert.IsType<ShipCruiseEnteredFact>(
-            Assert.Single(
-                session.ReadFactsAfter(null, 32).Facts,
-                envelope => envelope.Fact is ShipCruiseEnteredFact).Fact);
-        Assert.Equal(started.MotionId, entered.MotionId);
-        Assert.Equal(cruisingShip.Position, entered.Position);
-        Assert.Equal(cruisingShip.Velocity, entered.Velocity);
-        Assert.Equal(spooling.NextBoundary.Timestamp, entered.EnteredAt);
-        Assert.Equal(cruisingShip.CurrentOrder?.Id, entered.OrderId);
-
-        session.AdvanceTo(cruisingShip.Maneuver!.NextBoundary!.Timestamp);
-        GameShipSnapshot droppedOutShip = Assert.Single(
-            session.CaptureSnapshot().Ships);
-        Assert.Equal(
-            ManeuverPhaseKind.ActiveBrake,
-            droppedOutShip.Maneuver?.CurrentPhase?.Kind);
-        Assert.Equal(new ShipVelocity(300_000, 0), droppedOutShip.Velocity);
-        ShipCruiseDroppedOutFact droppedOut =
-            Assert.IsType<ShipCruiseDroppedOutFact>(
-                Assert.Single(
-                    session.ReadFactsAfter(null, 32).Facts,
-                    envelope => envelope.Fact is ShipCruiseDroppedOutFact).Fact);
-        Assert.Equal(started.MotionId, droppedOut.MotionId);
-        Assert.Equal(droppedOutShip.Position, droppedOut.Position);
-        Assert.Equal(droppedOutShip.Velocity, droppedOut.Velocity);
-        TerminalManeuverSnapshot braking = Assert.IsType<TerminalManeuverSnapshot>(
-            droppedOutShip.Maneuver);
-        Assert.Equal(braking.CurrentPhase?.StartsAt, droppedOut.DroppedOutAt);
-        Assert.Equal(droppedOutShip.CurrentOrder?.Id, droppedOut.OrderId);
+        SimulationTime dropsAt = cruising.Maneuver.NextBoundary!.Timestamp;
+        session.AdvanceTo(new SimulationTime(dropsAt.Milliseconds - 1));
+        ShipVelocity before = Assert.Single(session.CaptureSnapshot().Ships).Velocity;
+        session.AdvanceTo(dropsAt);
+        GameShipSnapshot dropping = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.Equal(ManeuverPhaseKind.CruiseDropoutBrake, dropping.Maneuver?.CurrentPhase?.Kind);
+        Assert.InRange(dropping.Velocity.MillimetersPerSecondX - before.MillimetersPerSecondX, -1, 10);
+        ShipCruiseDroppedOutFact droppedOut = Assert.Single(session.ReadFactsAfter(null, 32).Facts
+            .Select(envelope => envelope.Fact).OfType<ShipCruiseDroppedOutFact>());
+        Assert.Equal(cruising.Maneuver.MotionId, droppedOut.MotionId);
+        Assert.Equal(dropping.Position, droppedOut.Position);
+        Assert.Equal(dropping.Velocity, droppedOut.Velocity);
+        Assert.Equal(dropsAt, droppedOut.DroppedOutAt);
+        Assert.Equal(dropping.CurrentOrder?.Id, droppedOut.OrderId);
     }
 
     [Fact]
     public void CheckpointRestoreDuringCruisePreservesTransitionFactContinuity()
     {
-        GameSession uninterrupted = CreateSession();
-        uninterrupted.SubmitCommand(
-            GameSessionTestFixture.Player,
-            new MoveShipCommand(
-                GameSessionTestFixture.Ship,
-                GameSessionTestFixture.Destination(100_000, 0),
-                OrderPlacement.ReplaceAll));
-        TerminalManeuverSnapshot accelerating = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(uninterrupted.CaptureSnapshot().Ships).Maneuver);
-        uninterrupted.AdvanceTo(accelerating.NextBoundary!.Timestamp);
-        TerminalManeuverSnapshot spooling = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(uninterrupted.CaptureSnapshot().Ships).Maneuver);
-        uninterrupted.AdvanceTo(spooling.NextBoundary!.Timestamp);
-        Assert.Equal(
-            ManeuverPhaseKind.CruiseTravel,
-            Assert.Single(uninterrupted.CaptureSnapshot().Ships)
-                .Maneuver?.CurrentPhase?.Kind);
+        using GameSession uninterrupted = StartCruisingSession();
         int recordedEventCountAtCheckpoint = uninterrupted.EventRecords.Count;
 
         GameSessionCheckpoint checkpoint = Assert.IsType<GameSessionCheckpoint>(
@@ -656,6 +571,7 @@ public sealed class GameSessionTerminalManeuverTests
 
         GameShipSnapshot waypoint = Assert.Single(session.CaptureSnapshot().Ships);
         Assert.NotEqual(ShipVelocity.Zero, waypoint.Velocity);
+        Assert.Equal(new ShipHeading(270_000), waypoint.Heading);
         Assert.Equal(
             new ShipHeading(270_000),
             ManeuverHeadingProjection.ResolveCourseHeading(
@@ -784,7 +700,7 @@ public sealed class GameSessionTerminalManeuverTests
         GameShipSnapshot started = Assert.Single(session.CaptureSnapshot().Ships);
         Assert.Null(started.Motion);
         Assert.Equal(
-            BoundedTerminalPlanKind.ReducedThrustTerminal,
+            BoundedTerminalPlanKind.RadialRoute,
             started.Maneuver?.PlanKind);
 
         AdvanceThroughManeuver(session);
@@ -817,7 +733,7 @@ public sealed class GameSessionTerminalManeuverTests
 
         GameShipSnapshot started = Assert.Single(session.CaptureSnapshot().Ships);
         Assert.Equal(
-            BoundedTerminalPlanKind.ReducedThrustTerminal,
+            BoundedTerminalPlanKind.RadialRoute,
             started.Maneuver?.PlanKind);
         Assert.Equal(requestedHeading, started.CurrentOrder?.RequestedHeading);
 
@@ -938,7 +854,7 @@ public sealed class GameSessionTerminalManeuverTests
         Assert.Equal(requestedHeading, transition.RequestedHeading);
     }
 
-    private static GameSession StartForcedDropoutReplacement()
+    private static GameSession StartCruisingSession(ulong elapsedInCruise = 5_000)
     {
         GameSession session = CreateSession();
         session.SubmitCommand(
@@ -949,19 +865,18 @@ public sealed class GameSessionTerminalManeuverTests
                 OrderPlacement.ReplaceAll));
         TerminalManeuverSnapshot accelerating = Assert.IsType<TerminalManeuverSnapshot>(
             Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        session.AdvanceTo(accelerating.NextBoundary!.Timestamp);
-        TerminalManeuverSnapshot spooling = Assert.IsType<TerminalManeuverSnapshot>(
-            Assert.Single(session.CaptureSnapshot().Ships).Maneuver);
-        session.AdvanceTo(spooling.NextBoundary!.Timestamp);
-        session.AdvanceTo(new SimulationTime(50_000));
+        session.AdvanceTo(new SimulationTime(accelerating.NextBoundary!.Timestamp.Milliseconds + elapsedInCruise));
+        Assert.Equal(ManeuverPhaseKind.CruiseTravel, Assert.Single(session.CaptureSnapshot().Ships).Maneuver?.CurrentPhase?.Kind);
+        return session;
+    }
+
+    private static void ReplaceWithLongRoute(GameSession session) =>
         session.SubmitCommand(
             GameSessionTestFixture.Player,
             new MoveShipCommand(
                 GameSessionTestFixture.Ship,
                 GameSessionTestFixture.Destination(1_000_000, 0),
                 OrderPlacement.ReplaceAll));
-        return session;
-    }
 
     private static GameSession CreateSession(ShipDesign? design = null)
     {

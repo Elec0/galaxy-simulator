@@ -19,6 +19,11 @@ public static class ManeuverVector
     {
         UInt128 x = Magnitude(velocity.MillimetersPerSecondX);
         UInt128 y = Magnitude(velocity.MillimetersPerSecondY);
+        if (x == 0 || y == 0)
+        {
+            return (ulong)(x + y);
+        }
+
         UInt128 squared = x * x + y * y;
         ulong floor = IntegerSquareRoot(squared);
         if ((UInt128)floor * floor == squared)
@@ -43,12 +48,13 @@ public static class ManeuverVector
 
     /// <summary>
     /// Finds the greatest unsigned integer whose square does not exceed the
-    /// input, using a fixed-width binary search with no floating-point state.
+    /// input, searching only the number of bits the root can occupy.
     /// </summary>
-    private static ulong IntegerSquareRoot(UInt128 value)
+    internal static ulong IntegerSquareRoot(UInt128 value)
     {
         ulong low = 0;
-        ulong high = ulong.MaxValue;
+        int rootBits = (128 - (int)UInt128.LeadingZeroCount(value) + 1) / 2;
+        ulong high = rootBits == 64 ? ulong.MaxValue : (1UL << rootBits) - 1;
         ulong result = 0;
         while (low <= high)
         {

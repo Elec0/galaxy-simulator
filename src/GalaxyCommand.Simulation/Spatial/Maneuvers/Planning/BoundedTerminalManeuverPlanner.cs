@@ -15,6 +15,7 @@ public enum BoundedTerminalPlanKind
     DirectionalPlanner,
     PassiveDrag,
     MovingCourseTurn,
+    RadialRoute,
 }
 
 /// <summary>

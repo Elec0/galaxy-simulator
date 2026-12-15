@@ -11,6 +11,10 @@ internal abstract record ExecutableManeuverPayload
 {
     internal sealed record TerminalSettle(SimulationTime At, ShipKinematicState State) : ExecutableManeuverPayload;
     internal sealed record PassiveDrag(DecelerationManeuverSegment Plan) : ExecutableManeuverPayload;
+    internal sealed record RadialCoast(SimulationTime StartsAt, ShipKinematicState Start, PreciseManeuverRemainder Remainder,
+        ManeuverAcceleration StockForwardThrust, ulong LowSpeedDrag, ManeuverSpeed StockOrdinarySpeed) : ExecutableManeuverPayload;
+    internal sealed record RadialRoute(SimulationTime StartsAt, ShipKinematicState Start, PreciseManeuverRemainder Remainder,
+        SystemPosition Destination, ShipHeading? RequestedHeading, IReadOnlyList<RadialRoutePhaseCheckpoint> Phases) : ExecutableManeuverPayload;
     internal sealed record Turn(StationaryTurnManeuverPlan Plan) : ExecutableManeuverPayload;
     internal sealed record Directional(StationaryDirectionalManeuverPlan Plan) : ExecutableManeuverPayload;
     internal sealed record MovingAligned(MovingAlignedTerminalManeuverPlan Plan) : ExecutableManeuverPayload;
@@ -28,6 +32,13 @@ internal abstract record ExecutableManeuverPayload
     internal sealed record WaypointRoute(IReadOnlyList<AnalyticManeuverSegment> Transitions,
         ExecutableManeuverCheckpoint Terminal) : ExecutableManeuverPayload;
 }
+
+/// <summary>Preserves the selected observable phase and the constant rates of its internal geometry.</summary>
+internal sealed record RadialRoutePhaseCheckpoint(ManeuverPhaseKind Kind, IReadOnlyList<RadialRouteSampleCheckpoint> Samples);
+
+/// <summary>Retains only the rates and time needed to propagate the preceding exact state.</summary>
+internal readonly record struct RadialRouteSampleCheckpoint(SimulationDuration Duration,
+    ShipAcceleration Acceleration, ShipAngularRate AngularRate);
 
 public sealed partial class ExecutableBoundedTerminalManeuverPlan
 {
@@ -63,6 +74,8 @@ public sealed partial class ExecutableBoundedTerminalManeuverPlan
     {
         ExecutableManeuverPayload.TerminalSettle item => TerminalSettle(item.At, item.State),
         ExecutableManeuverPayload.PassiveDrag item => FromPassiveDrag(item.Plan),
+        ExecutableManeuverPayload.RadialCoast item => FromRadialCoast(item),
+        ExecutableManeuverPayload.RadialRoute item => FromRadialRoute(item),
         ExecutableManeuverPayload.Turn item => From(item.Plan),
         ExecutableManeuverPayload.Directional item => new(BoundedTerminalPlanKind.StationaryDirectional,
             item.Plan.StartsAt, item.Plan.EndsAt, item.Plan.StateAt, payload,

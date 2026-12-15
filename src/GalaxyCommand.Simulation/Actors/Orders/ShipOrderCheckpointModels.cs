@@ -15,7 +15,12 @@ internal sealed record ShipOrderCheckpoint(
     ConnectorTransitId? TransitId,
     ShipHeading? RequestedHeading = null,
     ShipActionIntent? Action = null,
-    ShipOrderKind Kind = ShipOrderKind.Move);
+    ShipOrderKind Kind = ShipOrderKind.Move)
+{
+    internal bool? FlyThroughPrevious { get; init; }
+
+    internal IReadOnlyList<ShipOrderId>? LinkedMoveOrders { get; init; }
+}
 
 internal sealed class ShipOrderWorkSetCheckpoint
 {

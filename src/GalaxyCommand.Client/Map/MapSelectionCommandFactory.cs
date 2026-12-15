@@ -9,9 +9,8 @@ namespace GalaxyCommand.Client;
 internal static class MapSelectionCommandFactory
 {
     /// <summary>
-    /// Uses a captured multi-selection only for replacement moves. Append
-    /// retains the existing focused-ship behavior because group append is not
-    /// part of the initial group-command contract.
+    /// Uses the captured multi-selection for replacement moves. Map append
+    /// requests fly-through continuation for the focused ship.
     /// </summary>
     internal static GameplayCommand? CreateMove(
         IReadOnlyList<ShipId> selectedShipIds,
@@ -29,7 +28,7 @@ internal static class MapSelectionCommandFactory
             ? new MoveShipCommand(
                 shipId,
                 new NavigationDestination.Position(destination),
-                placement)
+                placement, requestedHeading: null, flyThroughPrevious: placement == OrderPlacement.Append)
             : null;
     }
 

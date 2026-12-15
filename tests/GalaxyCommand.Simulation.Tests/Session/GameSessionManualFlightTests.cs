@@ -5,6 +5,184 @@ namespace GalaxyCommand.Simulation.Tests;
 public sealed class GameSessionManualFlightTests
 {
     [Fact]
+    public void ArmedCruiseAppliesFullForwardThrustAndCanBeCancelled()
+    {
+        using GameSession session = GameSessionTestFixture.Create();
+        ShipId ship = GameSessionTestFixture.Ship;
+        ExpectAccepted(session, new TakeManualFlightControlCommand(ship));
+        ExpectAccepted(session, new ToggleManualCruiseCommand(ship));
+        ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.StrafeLeft));
+        session.AdvanceTo(new SimulationTime(1000));
+
+        Assert.Equal(ManualCruiseState.Armed, session.ManualFlight?.CruiseState);
+        ShipVelocity armedVelocity = Assert.Single(session.CaptureSnapshot().Ships).Velocity;
+        Assert.InRange(armedVelocity.MillimetersPerSecondX, 9_700, 10_100);
+        Assert.Equal(0, armedVelocity.MillimetersPerSecondY);
+
+        ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.None));
+        ExpectAccepted(session, new ToggleManualCruiseCommand(ship));
+        session.AdvanceTo(new SimulationTime(2000));
+
+        Assert.Equal(ManualCruiseState.Off, session.ManualFlight?.CruiseState);
+        Assert.True(Assert.Single(session.CaptureSnapshot().Ships).Velocity.MillimetersPerSecondX < armedVelocity.MillimetersPerSecondX);
+    }
+
+    [Fact]
+    public void CruiseEngagesAtTheGateWithoutJumpingAndSteersWithReducedAuthority()
+    {
+        using GameSession session = GameSessionTestFixture.Create();
+        ShipId ship = GameSessionTestFixture.Ship;
+        ExpectAccepted(session, new TakeManualFlightControlCommand(ship));
+        ExpectAccepted(session, new ToggleManualCruiseCommand(ship));
+        session.AdvanceTo(new SimulationTime(44_000));
+        Assert.Equal(ManualCruiseState.Armed, session.ManualFlight?.CruiseState);
+
+        session.AdvanceTo(new SimulationTime(45_100));
+
+        GameShipSnapshot entry = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.Equal(ManualCruiseState.Cruising, session.ManualFlight?.CruiseState);
+        Assert.InRange(entry.Velocity.MillimetersPerSecondX, 270_000, 271_000);
+
+        session.AdvanceTo(new SimulationTime(50_000));
+        long settled = NoseVelocity(Assert.Single(session.CaptureSnapshot().Ships));
+        Assert.InRange(settled, 550_000, 1_354_584);
+        ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.TurnRight));
+        session.AdvanceTo(new SimulationTime(51_000));
+
+        GameShipSnapshot steered = Assert.Single(session.CaptureSnapshot().Ships);
+        int turn = entry.Heading.ShortestTurnTo(steered.Heading);
+        Assert.InRange(turn, 1, 44_999);
+        Assert.NotEqual(0, steered.Velocity.MillimetersPerSecondY);
+    }
+
+    [Fact]
+    public void CruiseStaysArmedAboveEntrySpeedWhileTheCourseIsMisaligned()
+    {
+        using GameSession session = GameSessionTestFixture.Create();
+        ShipId ship = GameSessionTestFixture.Ship;
+        ExpectAccepted(session, new TakeManualFlightControlCommand(ship));
+        ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.Forward));
+        session.AdvanceTo(new SimulationTime(80_000));
+        ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.TurnRight));
+        session.AdvanceTo(new SimulationTime(81_000));
+        ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.None));
+        GameShipSnapshot misaligned = Assert.Single(session.CaptureSnapshot().Ships);
+        Assert.True(ManeuverVector.SpeedMagnitude(misaligned.Velocity) >= 270_000);
+
+        ExpectAccepted(session, new ToggleManualCruiseCommand(ship));
+        Assert.Equal(ManualCruiseState.Armed, session.ManualFlight?.CruiseState);
+        Assert.Equal(misaligned.Velocity, Assert.Single(session.CaptureSnapshot().Ships).Velocity);
+
+        session.AdvanceTo(new SimulationTime(170_000));
+        Assert.Equal(ManualCruiseState.Cruising, session.ManualFlight?.CruiseState);
+    }
+
+    [Fact]
+    public void CruiseDropoutCoastsOnTheSameCurveUntilOrdinaryControlsReturn()
+    {
+        using GameSession session = GameSessionTestFixture.Create();
+        using GameSession neutral = GameSessionTestFixture.Create();
+        ShipId ship = GameSessionTestFixture.Ship;
+        foreach (GameSession current in new[] { session, neutral })
+        {
+            ExpectAccepted(current, new TakeManualFlightControlCommand(ship));
+            ExpectAccepted(current, new ToggleManualCruiseCommand(ship));
+            current.AdvanceTo(new SimulationTime(55_000));
+        }
+
+        ExpectAccepted(session, new ToggleManualCruiseCommand(ship));
+        ExpectAccepted(neutral, new ReleaseManualFlightControlCommand(ship));
+        session.AdvanceTo(new SimulationTime(57_000));
+        neutral.AdvanceTo(new SimulationTime(57_000));
+
+        Assert.Equal(ManualCruiseState.Dropout, session.ManualFlight?.CruiseState);
+        Assert.Equal(Assert.Single(neutral.CaptureSnapshot().Ships).Velocity, Assert.Single(session.CaptureSnapshot().Ships).Velocity);
+        Assert.Equal(Assert.Single(neutral.CaptureSnapshot().Ships).Position, Assert.Single(session.CaptureSnapshot().Ships).Position);
+
+        session.AdvanceTo(new SimulationTime(90_000));
+        Assert.Equal(ManualCruiseState.Off, session.ManualFlight?.CruiseState);
+        Assert.InRange(NoseVelocity(Assert.Single(session.CaptureSnapshot().Ships)), 0, 270_000);
+    }
+
+    [Fact]
+    public void SavingMidCruiseRampPreservesItsProgressAndMotion()
+    {
+        using GameSession session = GameSessionTestFixture.Create(navigation:
+            new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(100)));
+        ShipId ship = GameSessionTestFixture.Ship;
+        ExpectAccepted(session, new TakeManualFlightControlCommand(ship));
+        ExpectAccepted(session, new ToggleManualCruiseCommand(ship));
+        session.AdvanceTo(new SimulationTime(47_025));
+        Assert.Equal(ManualCruiseState.Cruising, session.ManualFlight?.CruiseState);
+        Assert.InRange(session.ManualFlight!.CruiseElapsed!.Value.Milliseconds, 1_000UL, 3_000UL);
+
+        using GameSession restored = RoundTrip(session);
+        Assert.Equal(session.ManualFlight, restored.ManualFlight);
+        session.AdvanceTo(new SimulationTime(49_000));
+        restored.AdvanceTo(new SimulationTime(49_000));
+
+        Assert.Equal(Assert.Single(session.CaptureSnapshot().Ships).Position, Assert.Single(restored.CaptureSnapshot().Ships).Position);
+        Assert.Equal(Assert.Single(session.CaptureSnapshot().Ships).Velocity, Assert.Single(restored.CaptureSnapshot().Ships).Velocity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExplicitOffCruiseCheckpointAllowsNoRampOrigin(bool hasRampOrigin)
+    {
+        using GameSession session = GameSessionTestFixture.Create(navigation:
+            new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(100)));
+        ExpectAccepted(session, new TakeManualFlightControlCommand(GameSessionTestFixture.Ship));
+        GameSessionCheckpoint checkpoint = Assert.IsType<GameSessionCheckpoint>(session.CaptureCheckpoint().Value);
+
+        CheckpointResult<GameSession> restoration = GameSession.RestoreCheckpoint(checkpoint with
+        {
+            ManualFlight = checkpoint.ManualFlight! with
+            {
+                Cruise = new(ManualCruiseState.Off, hasRampOrigin ? SimulationTime.Zero : null),
+            },
+        });
+
+        using GameSession? restored = restoration.Value;
+        Assert.Equal(!hasRampOrigin, restoration.IsSuccess);
+        if (restored is not null)
+            Assert.Equal(ManualCruiseState.Off, restored.ManualFlight?.CruiseState);
+    }
+
+    [Fact]
+    public void ThrottleFullStopDropsOutBeforeBraking()
+    {
+        using GameSession session = GameSessionTestFixture.Create();
+        using GameSession normalDropout = GameSessionTestFixture.Create();
+        ShipId ship = GameSessionTestFixture.Ship;
+        foreach (GameSession current in new[] { session, normalDropout })
+        {
+            ExpectAccepted(current, new TakeManualFlightControlCommand(ship));
+            ExpectAccepted(current, new SetManualFlightModeCommand(ship, ManualFlightMode.Throttle));
+            ExpectAccepted(current, new SetManualFlightInputCommand(ship, ManualFlightInput.Forward));
+            current.AdvanceTo(new SimulationTime(1000));
+            ExpectAccepted(current, new SetManualFlightInputCommand(ship, ManualFlightInput.None));
+            ExpectAccepted(current, new ToggleManualCruiseCommand(ship));
+            current.AdvanceTo(new SimulationTime(55_000));
+        }
+
+        ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.FullStop));
+        ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.None));
+        ExpectAccepted(normalDropout, new ToggleManualCruiseCommand(ship));
+        session.AdvanceTo(new SimulationTime(57_000));
+        normalDropout.AdvanceTo(new SimulationTime(57_000));
+
+        Assert.Equal(ManualCruiseState.Dropout, session.ManualFlight?.CruiseState);
+        Assert.Equal(0, session.ManualFlight?.TargetVelocityMillimetersPerSecond);
+        Assert.Equal(300_000, normalDropout.ManualFlight?.TargetVelocityMillimetersPerSecond);
+        Assert.Equal(Assert.Single(normalDropout.CaptureSnapshot().Ships).Velocity, Assert.Single(session.CaptureSnapshot().Ships).Velocity);
+
+        session.AdvanceTo(new SimulationTime(200_000));
+        Assert.Equal(ManualCruiseState.Off, session.ManualFlight?.CruiseState);
+        Assert.Equal(ShipVelocity.Zero, Assert.Single(session.CaptureSnapshot().Ships).Velocity);
+    }
+
+    [Fact]
     public void TakingControlSuspendsWorkWithoutChangingHeadingOrVelocity()
     {
         using GameSession session = GameSessionTestFixture.Create();
@@ -71,6 +249,29 @@ public sealed class GameSessionManualFlightTests
     }
 
     [Fact]
+    public void APreviouslyValidLegacyReverseThrottleTargetSurvivesRestore()
+    {
+        using GameSession session = GameSessionTestFixture.Create(navigation:
+            new DirectLocalNavigationPlanner(new ChebyshevLocalTravelTimeEstimator(100)));
+        ShipId ship = GameSessionTestFixture.Ship;
+        ExpectAccepted(session, new TakeManualFlightControlCommand(ship));
+        ExpectAccepted(session, new SetManualFlightModeCommand(ship, ManualFlightMode.Throttle));
+        GameSessionCheckpoint checkpoint = Assert.IsType<GameSessionCheckpoint>(session.CaptureCheckpoint().Value);
+        const long legacyTarget = -300_000;
+
+        CheckpointResult<GameSession> restoration = GameSession.RestoreCheckpoint(checkpoint with
+        {
+            ManualFlight = checkpoint.ManualFlight! with { TargetVelocityMillimetersPerSecond = legacyTarget },
+        });
+
+        Assert.True(restoration.IsSuccess, restoration.Failure?.Message);
+        using GameSession restored = restoration.Value!;
+        restored.AdvanceTo(new SimulationTime(1000));
+        Assert.Equal(legacyTarget, restored.ManualFlight?.TargetVelocityMillimetersPerSecond);
+        Assert.True(NoseVelocity(Assert.Single(restored.CaptureSnapshot().Ships)) < 0);
+    }
+
+    [Fact]
     public void ThrottleReductionKeepsThrustWhileTheShipIsStillBelowItsTarget()
     {
         using GameSession session = GameSessionTestFixture.Create();
@@ -86,6 +287,52 @@ public sealed class GameSessionManualFlightTests
 
         Assert.True(NoseVelocity(Assert.Single(session.CaptureSnapshot().Ships)) > before);
         Assert.Equal(270_000, session.ManualFlight?.TargetVelocityMillimetersPerSecond);
+    }
+
+    [Fact]
+    public void ForwardThrustAndStrafeActIndependentlyThroughManualCommands()
+    {
+        using GameSession straight = GameSessionTestFixture.Create();
+        using GameSession diagonal = GameSessionTestFixture.Create();
+        ShipId ship = GameSessionTestFixture.Ship;
+        ExpectAccepted(straight, new TakeManualFlightControlCommand(ship));
+        ExpectAccepted(diagonal, new TakeManualFlightControlCommand(ship));
+        ExpectAccepted(straight, new SetManualFlightInputCommand(ship, ManualFlightInput.Forward));
+        ExpectAccepted(diagonal, new SetManualFlightInputCommand(ship, ManualFlightInput.Forward | ManualFlightInput.StrafeLeft));
+
+        straight.AdvanceTo(new SimulationTime(1000));
+        diagonal.AdvanceTo(new SimulationTime(1000));
+
+        ShipVelocity forward = Assert.Single(straight.CaptureSnapshot().Ships).Velocity;
+        ShipVelocity strafe = Assert.Single(diagonal.CaptureSnapshot().Ships).Velocity;
+        Assert.InRange(strafe.MillimetersPerSecondX, forward.MillimetersPerSecondX - 10, forward.MillimetersPerSecondX + 10);
+        Assert.InRange(strafe.MillimetersPerSecondY, 1_400, 1_500);
+    }
+
+    [Fact]
+    public void StrafeKeepsUncommandedForwardDriftSubjectToDragThroughManualCommands()
+    {
+        using GameSession coasting = GameSessionTestFixture.Create();
+        using GameSession strafing = GameSessionTestFixture.Create();
+        ShipId ship = GameSessionTestFixture.Ship;
+        foreach (GameSession session in new[] { coasting, strafing })
+        {
+            ExpectAccepted(session, new TakeManualFlightControlCommand(ship));
+            ExpectAccepted(session, new SetManualFlightInputCommand(ship, ManualFlightInput.Forward));
+            session.AdvanceTo(new SimulationTime(5000));
+        }
+        long before = NoseVelocity(Assert.Single(coasting.CaptureSnapshot().Ships));
+        ExpectAccepted(coasting, new SetManualFlightInputCommand(ship, ManualFlightInput.None));
+        ExpectAccepted(strafing, new SetManualFlightInputCommand(ship, ManualFlightInput.StrafeRight));
+
+        coasting.AdvanceTo(new SimulationTime(6000));
+        strafing.AdvanceTo(new SimulationTime(6000));
+
+        GameShipSnapshot drift = Assert.Single(coasting.CaptureSnapshot().Ships);
+        GameShipSnapshot strafe = Assert.Single(strafing.CaptureSnapshot().Ships);
+        Assert.True(NoseVelocity(strafe) < before);
+        Assert.InRange(NoseVelocity(strafe), NoseVelocity(drift) - 10, NoseVelocity(drift) + 10);
+        Assert.True(strafe.Velocity.MillimetersPerSecondY < 0);
     }
 
     [Fact]

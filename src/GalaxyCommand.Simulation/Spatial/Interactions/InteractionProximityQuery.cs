@@ -67,6 +67,8 @@ public static class InteractionProximityQuery
             if (participant.ManeuverPlan is not { } plan)
                 throw new InvalidOperationException("Analytic read input is missing its immutable plan geometry.");
             if (now < plan.StartsAt || now > plan.EndsAt) return null;
+            // Radial samples carry exact fractional geometry through their internal joins.
+            if (plan.RadialSampleAt(now) is { } sample) return InteractionPhaseCurve.From(sample);
             // Only original kinematic boundaries materialize a rounded position.
             if (now == plan.EndsAt || plan.InteractionCurves.Any(curve => curve.StartsAt == now))
                 return InteractionPhaseCurve.Fixed(plan.StateAt(now).Position, now, now);

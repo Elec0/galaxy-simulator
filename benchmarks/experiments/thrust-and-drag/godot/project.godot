@@ -1,0 +1,19 @@
+config_version=5
+
+[application]
+config/name="Galaxy Command Flight Range"
+run/main_scene="res://flight_range.tscn"
+
+[display]
+window/size/viewport_width=1100
+window/size/viewport_height=720
+window/size/window_width_override=1100
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+
+[physics]
+common/physics_ticks_per_second=120
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.026, 0.043, 0.062, 1)

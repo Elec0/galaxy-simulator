@@ -116,28 +116,32 @@ public sealed record AnalyticManeuverSegment
     }
 
     /// <summary>Retains the exact fractional position and rates when a manual interval is replaced.</summary>
-    internal (ShipKinematicState State, PreciseManeuverRemainder Remainder) EvaluatePrecise(SimulationTime time)
+    internal (ShipKinematicState State, PreciseManeuverRemainder Remainder) EvaluatePrecise(SimulationTime time) =>
+        EvaluatePrecise(Start, StartRemainder ?? PreciseManeuverRemainder.Zero, Acceleration, AngularRate, ElapsedAt(time));
+
+    /// <summary>Evaluates the same fixed-point step for forecasts and published geometry.</summary>
+    internal static (ShipKinematicState State, PreciseManeuverRemainder Remainder) EvaluatePrecise(
+        ShipKinematicState start, PreciseManeuverRemainder remainder, ShipAcceleration acceleration,
+        ShipAngularRate angularRate, SimulationDuration elapsed)
     {
-        SimulationDuration elapsed = ElapsedAt(time);
-        PreciseManeuverRemainder remainder = StartRemainder ?? PreciseManeuverRemainder.Zero;
-        if (elapsed == SimulationDuration.Zero) return (Start, remainder);
+        if (elapsed == SimulationDuration.Zero) return (start, remainder);
 
         Int128 milliseconds = elapsed.Milliseconds;
-        (long X, long PositionX) = EvaluatePosition(Start.Position.Position.X.Units, Start.Velocity.MillimetersPerSecondX,
-            remainder.PositionX, remainder.VelocityX, Acceleration.MillimetersPerSecondSquaredX, milliseconds);
-        (long Y, long PositionY) = EvaluatePosition(Start.Position.Position.Y.Units, Start.Velocity.MillimetersPerSecondY,
-            remainder.PositionY, remainder.VelocityY, Acceleration.MillimetersPerSecondSquaredY, milliseconds);
-        (long vx, long velocityX) = Quantize((Int128)Start.Velocity.MillimetersPerSecondX * PreciseManeuverRemainder.RateScale
-            + remainder.VelocityX + Acceleration.MillimetersPerSecondSquaredX * milliseconds, PreciseManeuverRemainder.RateScale);
-        (long vy, long velocityY) = Quantize((Int128)Start.Velocity.MillimetersPerSecondY * PreciseManeuverRemainder.RateScale
-            + remainder.VelocityY + Acceleration.MillimetersPerSecondSquaredY * milliseconds, PreciseManeuverRemainder.RateScale);
+        (long X, long PositionX) = EvaluatePosition(start.Position.Position.X.Units, start.Velocity.MillimetersPerSecondX,
+            remainder.PositionX, remainder.VelocityX, acceleration.MillimetersPerSecondSquaredX, milliseconds);
+        (long Y, long PositionY) = EvaluatePosition(start.Position.Position.Y.Units, start.Velocity.MillimetersPerSecondY,
+            remainder.PositionY, remainder.VelocityY, acceleration.MillimetersPerSecondSquaredY, milliseconds);
+        (long vx, long velocityX) = Quantize((Int128)start.Velocity.MillimetersPerSecondX * PreciseManeuverRemainder.RateScale
+            + remainder.VelocityX + acceleration.MillimetersPerSecondSquaredX * milliseconds, PreciseManeuverRemainder.RateScale);
+        (long vy, long velocityY) = Quantize((Int128)start.Velocity.MillimetersPerSecondY * PreciseManeuverRemainder.RateScale
+            + remainder.VelocityY + acceleration.MillimetersPerSecondSquaredY * milliseconds, PreciseManeuverRemainder.RateScale);
         Int128 revolution = ShipHeading.MillidegreesPerRevolution * PreciseManeuverRemainder.RateScale;
-        Int128 exactHeading = (Int128)Start.Heading.Millidegrees * PreciseManeuverRemainder.RateScale
-            + remainder.Heading + AngularRate.MillidegreesPerSecond * milliseconds;
+        Int128 exactHeading = (Int128)start.Heading.Millidegrees * PreciseManeuverRemainder.RateScale
+            + remainder.Heading + angularRate.MillidegreesPerSecond * milliseconds;
         // Canonicalize before rounding so a half-unit at the wrap keeps the same published heading after renewal.
         Int128 canonicalHeading = (exactHeading % revolution + revolution) % revolution;
         (long heading, long angleRemainder) = Quantize(canonicalHeading, PreciseManeuverRemainder.RateScale);
-        return (new ShipKinematicState(new SystemPosition(Start.Position.SystemId,
+        return (new ShipKinematicState(new SystemPosition(start.Position.SystemId,
             new SpatialPosition(new SpatialCoordinate(X), new SpatialCoordinate(Y))), new ShipVelocity(vx, vy),
             new ShipHeading((uint)heading)), new PreciseManeuverRemainder(PositionX, PositionY, velocityX, velocityY, angleRemainder));
     }
@@ -295,8 +299,7 @@ public static class ManeuverKinematics
         UInt128 magnitude = negative
             ? (UInt128)(-(numerator + 1)) + 1
             : (UInt128)numerator;
-        UInt128 quotient = magnitude / denominator;
-        UInt128 remainder = magnitude % denominator;
+        (UInt128 quotient, UInt128 remainder) = UInt128.DivRem(magnitude, denominator);
         UInt128 half = denominator / 2;
         if (remainder > half
             || denominator % 2 == 0 && remainder == half)

@@ -106,7 +106,7 @@ public sealed class GameSessionInteractionExecutionTests
     {
         using var session = Create(new InteractionBatchExecution(4, 7));
         var owner = session.RegisterSpatialInteractionDomain("test");
-        owner.Register("contact", new ShipId(1), new ShipId(2), 10);
+        owner.Register("contact", new ShipId(1), new ShipId(2), 20);
         session.BindSpatialInteractionDomain("test", new MutatingDomain(owner));
         Assert.Throws<InvalidOperationException>(() => session.AdvanceTo(SimulationTime.Zero));
         Assert.False(session.IsHealthy);
@@ -219,7 +219,7 @@ public sealed class GameSessionInteractionExecutionTests
             [new InitialShipSetup(new EntityId(1), new ShipId(1), new InventoryId(1), GameSessionTestFixture.Principal,
                 GameSessionTestFixture.Design, GameSessionTestFixture.Position(0, 0), GameSessionTestFixture.PlayerController),
              new InitialShipSetup(new EntityId(2), new ShipId(2), new InventoryId(2), GameSessionTestFixture.Principal,
-                GameSessionTestFixture.Design, GameSessionTestFixture.Position(10, 0), GameSessionTestFixture.PlayerController)],
+                GameSessionTestFixture.Design, GameSessionTestFixture.Position(18, 0), GameSessionTestFixture.PlayerController)],
             new ConnectorTopology([], []),
             [new ShipMaterializationPolicy(new FacilityId(1), GameSessionTestFixture.Principal,
                 GameSessionTestFixture.Position(0, 0), GameSessionTestFixture.PlayerController,

@@ -2,10 +2,13 @@ namespace GalaxyCommand.Simulation;
 
 internal sealed partial class ActorOrderRuntimeCoordinator
 {
+    /// <summary>Starts the next admitted order using the exact fractions retained from the previous controller or route.</summary>
     private void StartOrContinueOrders(
         ShipId shipId,
         ICollection<ShipOrderTransition> transitions,
-        List<GameFactProposal> factProposals)
+        List<GameFactProposal> factProposals,
+        PreciseManeuverRemainder remainder = default,
+        bool dropCruise = false)
     {
         ArgumentNullException.ThrowIfNull(transitions);
         ArgumentNullException.ThrowIfNull(factProposals);
@@ -74,11 +77,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                     continue;
                 }
 
-                // A route can legitimately contain no local leg when its
-                // destination is already reached. The remaining heading goal
-                // still owns a physical stationary maneuver before completion.
-                if (active.RequestedHeading is { } heading
-                    && DestinationSatisfied(current, active.Destination))
+                // Navigation can produce no leg at the goal position even
+                // when the ship still needs to stop or turn there.
+                if (DestinationSatisfied(current, destination))
                 {
                     ShipKinematicState start = _movement.KinematicStateAt(
                         shipId,
@@ -87,22 +88,17 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                             $"Ship {shipId} has no system-local kinematic state.");
                     EffectiveShipManeuverCapability capability =
                         ResolveManeuverCapability(shipId);
-                    BoundedTerminalPlanSelection headingSelection =
-                        BoundedTerminalManeuverPlanner.Select(
-                            CurrentTime,
-                            start,
-                            current,
-                            heading,
-                            capability,
-                            ManeuverObjective.FastestArrival);
-                    ExecutableBoundedTerminalManeuverPlan headingPlan =
-                        headingSelection.ExecutablePlan
-                        ?? throw new InvalidOperationException(
-                            $"Terminal heading for ship {shipId} produced no executable analytic plan.");
+                    if (!TrySelectRadialRoute(start, remainder, [current], active.RequestedHeading, capability, dropCruise,
+                        out ExecutableBoundedTerminalManeuverPlan? terminalPlan, out _))
+                    {
+                        _orders.FailActive(shipId, active.Id, transitions);
+                        continue;
+                    }
+
                     StartTerminalManeuver(
                         shipId,
                         active,
-                        headingPlan,
+                        terminalPlan!,
                         waypointPhaseIndices: [],
                         factProposals);
                     return;
@@ -152,58 +148,32 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                         SystemPosition terminalDestination = hasMultipleLocalLegs
                             ? remainingLocal[^1].Destination
                             : local.Destination;
-                        BoundedTerminalPlanSelection selection =
-                            BoundedTerminalManeuverPlanner.Select(
-                                CurrentTime,
-                                start,
-                                terminalDestination,
-                                terminalHeading,
-                                capability,
-                                ManeuverObjective.FastestArrival);
-                        if (selection.ExecutablePlan is not { } plan)
+                        SystemPosition[] destinations = hasMultipleLocalLegs
+                            ? remainingLocal.Select(static leg => leg.Destination).ToArray()
+                            : [terminalDestination];
+                        ShipOrder[] linked = FindLinkedSuccessors(shipId, active, remaining);
+                        if (linked.Length > 0)
                         {
-                            throw new InvalidOperationException(
-                                $"Local route for ship {shipId} produced no executable analytic plan.");
-                        }
-
-                        IReadOnlyList<int> waypointPhaseIndices = [];
-                        if (hasMultipleLocalLegs)
-                        {
-                            SystemPosition[] waypoints = remainingLocal[..^1]
-                                .Select(static leg => leg.Destination)
-                                .ToArray();
-                            if (!WaypointManeuverPlan.TryCreate(
-                                    plan,
-                                    start,
-                                    terminalDestination,
-                                    waypoints,
-                                    out WaypointManeuverPlan? waypointPlan))
+                            if (TryPrepareLinkedRoute(start, remainder, remaining, linked, capability,
+                                dropCruise, out PreparedLinkedRoute? joined))
                             {
-                                SystemPosition[] destinations = remainingLocal
-                                    .Select(static leg => leg.Destination)
-                                    .ToArray();
-                                if (!WaypointManeuverPlan.TryCreateRoute(
-                                        CurrentTime,
-                                        start,
-                                        destinations,
-                                        capability,
-                                        ManeuverObjective.FastestArrival,
-                                        terminalHeading,
-                                        out waypointPlan))
-                                {
-                                    throw new InvalidOperationException(
-                                        $"Waypoint route for ship {shipId} produced no executable analytic plan.");
-                                }
+                                StartTerminalManeuver(shipId, active, joined!.Plan, joined.WaypointIndices, factProposals, joined.Successors);
+                                return;
                             }
-
-                            plan = waypointPlan!.Plan;
-                            waypointPhaseIndices = waypointPlan.WaypointPhaseIndices;
+                            _orders.FailActive(shipId, active.Id, transitions);
+                            continue;
+                        }
+                        if (!TrySelectRadialRoute(start, remainder, destinations, terminalHeading, capability, dropCruise, out var plan,
+                                out IReadOnlyList<int> waypointPhaseIndices))
+                        {
+                            _orders.FailActive(shipId, active.Id, transitions);
+                            continue;
                         }
 
                         StartTerminalManeuver(
                             shipId,
                             active,
-                            plan,
+                            plan!,
                             waypointPhaseIndices,
                             factProposals);
                         return;
@@ -241,6 +211,92 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }
     }
 
+    /// <summary>Uses one radial route across every admitted local waypoint without stopping or replacing the motion identity.</summary>
+    private bool TrySelectRadialRoute(ShipKinematicState start, PreciseManeuverRemainder remainder,
+        SystemPosition[] destinations, ShipHeading? terminalHeading, EffectiveShipManeuverCapability capability, bool dropCruise,
+        out ExecutableBoundedTerminalManeuverPlan? plan, out IReadOnlyList<int> waypointPhaseIndices)
+    {
+        plan = null;
+        waypointPhaseIndices = [];
+        SimulationTime at = CurrentTime;
+        ShipKinematicState originalStart = start;
+        RadialRoutePhase? dropout = null;
+        if (dropCruise && !TryPlanCruiseDropout(ref at, ref start, ref remainder, destinations[0], capability, out dropout)) return false;
+
+        SystemPosition terminal = destinations[^1];
+        SystemPosition[] waypoints = destinations.Length == 1 ? [] : destinations[..^1];
+        if ((waypoints.Length == 0 || WaypointManeuverPlan.HasOrderedCollinearWaypoints(originalStart.Position, terminal, waypoints))
+            && RadialRoutePlanner.TryPlan(at, start, remainder, terminal, terminalHeading, capability, out RadialRoutePlan? direct))
+        {
+            ExecutableBoundedTerminalManeuverPlan executable = BuildRadialRoute(direct, dropout, terminal, terminalHeading);
+            if (waypoints.Length == 0)
+            {
+                plan = executable;
+                return true;
+            }
+
+            if (WaypointManeuverPlan.TryCreate(executable, originalStart, terminal, waypoints, out WaypointManeuverPlan? through))
+            {
+                plan = through!.Plan;
+                waypointPhaseIndices = through.WaypointPhaseIndices;
+                return true;
+            }
+        }
+
+        if (destinations.Length == 1 || !RadialWaypointPlanner.TryPlan(at, start, remainder, destinations,
+                terminalHeading, capability, out RadialRoutePlan? route, out IReadOnlyList<SimulationTime> waypointTimes)) return false;
+
+        plan = BuildRadialRoute(route!, dropout, terminal, terminalHeading);
+        var indices = new List<int>(waypointTimes.Count);
+        for (int index = 0; index < plan.Phases.Count && indices.Count < waypointTimes.Count; index++)
+            if (plan.Phases[index].EndsAt == waypointTimes[indices.Count]) indices.Add(index);
+        if (indices.Count != waypointTimes.Count)
+            throw new InvalidOperationException("A selected radial route lost an admitted waypoint boundary.");
+        waypointPhaseIndices = indices.AsReadOnly();
+        return true;
+    }
+
+    private static ExecutableBoundedTerminalManeuverPlan BuildRadialRoute(RadialRoutePlan route, RadialRoutePhase? dropout,
+        SystemPosition destination, ShipHeading? heading) => ExecutableBoundedTerminalManeuverPlan.FromRadialRoute(
+            dropout is null ? route : new RadialRoutePlan([dropout, .. route.Phases]), destination, heading);
+
+    /// <summary>Turns the nose toward the next leg while ordinary drag slows the interrupted drift course.</summary>
+    private static bool TryPlanCruiseDropout(ref SimulationTime at, ref ShipKinematicState state,
+        ref PreciseManeuverRemainder remainder, SystemPosition destination,
+        EffectiveShipManeuverCapability capability, out RadialRoutePhase? dropout)
+    {
+        const int maximumSamples = 8_000;
+        RadialFlightCapability radial = RadialFlightCapability.From(capability);
+        ulong entrySpeed = RadialCruisePolicy.EntrySpeed(radial.OrdinaryEquilibrium);
+        long dx = destination.Position.X.Units - state.Position.Position.X.Units;
+        long dy = destination.Position.Y.Units - state.Position.Position.Y.Units;
+        ShipHeading requested = dx == 0 && dy == 0 ? state.Heading : ManeuverHeadingProjection.ResolveCourseHeading(dx, dy);
+        SimulationDuration duration = ManualFlightMotion.SampleDuration;
+        var samples = new List<AnalyticManeuverSegment>();
+        dropout = null;
+        while (ManeuverVector.SpeedMagnitude(state.Velocity) > entrySpeed)
+        {
+            if (samples.Count == maximumSamples) return false;
+
+            long toHeading = state.Heading.ShortestTurnTo(requested);
+            long requestedRate = toHeading * 1_000 / (long)duration.Milliseconds;
+            long limit = checked((long)capability.TurnRate.MillidegreesPerSecond);
+            var ordinaryTurn = new ShipAngularRate(Math.Clamp(requestedRate, -limit, limit));
+            ShipAngularRate steering = RadialCruisePolicy.SteeringRate(ordinaryTurn, state.Velocity, radial.OrdinaryEquilibrium);
+            // Course replacement turns the hull while drag continues to oppose the inherited velocity.
+            AnalyticManeuverSegment sample = ThrustAndDragMotion.PlanThrustInterval(at, duration,
+                state, remainder, radial.Drag, ShipAcceleration.Zero, steering);
+            if (ManualFlightMotion.FindLastValidTimeBeforeEnvelopeExit(sample) is not null) return false;
+
+            samples.Add(sample);
+            at = sample.EndsAt;
+            (state, remainder) = sample.EvaluatePrecise(at);
+        }
+
+        if (samples.Count > 0) dropout = new RadialRoutePhase(ManeuverPhaseKind.CruiseDropoutBrake, samples.AsReadOnly());
+        return true;
+    }
+
     /// <summary>
     /// Commits and binds one already-selected analytic schedule, retaining the
     /// active order link and any route waypoint phase identities atomically.
@@ -250,7 +306,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         ShipOrder active,
         ExecutableBoundedTerminalManeuverPlan plan,
         IReadOnlyList<int> waypointPhaseIndices,
-        List<GameFactProposal> factProposals)
+        List<GameFactProposal> factProposals,
+        IReadOnlyList<ShipOrderId>? linkedMoveOrders = null)
     {
         TerminalManeuverCommit<GameEvent> commit =
             _movement.CommitStartTerminalManeuver(
@@ -270,7 +327,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         _orders.BindMotion(
             shipId,
             active.Id,
-            commit.Maneuver.MotionId);
+            commit.Maneuver.MotionId,
+            linkedMoveOrders ?? []);
         factProposals.Add(PhysicalWorkStartedProposal(
             shipId,
             commit.Maneuver.MotionId.Value,
@@ -278,13 +336,22 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                 shipId,
                 Snapshot(commit.Maneuver),
                 active.Id)));
+
+        // A moving start already within the entry gate can enter cruise
+        // before this route has had any scheduled phase boundary.
+        if (plan.Kind == BoundedTerminalPlanKind.RadialRoute && plan.Phases[0].Kind == ManeuverPhaseKind.CruiseTravel)
+        {
+            ShipKinematicState state = plan.StateAt(CurrentTime);
+            factProposals.Add(PhysicalCruiseTransitionProposal(shipId, commit.Maneuver.MotionId.Value, 0,
+                new ShipCruiseEnteredFact(shipId, commit.Maneuver.MotionId, state.Position, state.Velocity, CurrentTime, active.Id)));
+        }
     }
 
     /// <summary>
     /// Schedules orderless passive deceleration from the ship's exact
     /// materialized cancellation state. A ship already at rest needs no work.
     /// </summary>
-    private void StartPassiveDrag(ShipId shipId)
+    private void StartPassiveDrag(ShipId shipId, PreciseManeuverRemainder remainder = default)
     {
         ShipKinematicState? localState = _movement.KinematicStateAt(
             shipId,
@@ -305,17 +372,19 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             return;
         }
 
-        EffectiveShipManeuverCapability capability =
-            ResolveManeuverCapability(shipId);
-        var drag = new DecelerationManeuverSegment(
-            ManeuverDecelerationKind.PassiveDrag,
-            CurrentTime,
-            start,
-            capability.PassiveDeceleration);
+        RadialDragProfile drag = RadialFlightCapability.From(ResolveManeuverCapability(shipId)).Drag;
+        CommitRadialCoast(shipId, new ExecutableManeuverPayload.RadialCoast(
+            CurrentTime, start, remainder,
+            drag.StockForwardThrust, drag.LowSpeedDrag.MillimetersPerSecondSquared, drag.StockOrdinarySpeed));
+    }
+
+    /// <summary>Commits one passive coast window without binding an order or publishing motion facts.</summary>
+    private void CommitRadialCoast(ShipId shipId, ExecutableManeuverPayload.RadialCoast selected)
+    {
         TerminalManeuverCommit<GameEvent> commit =
             _movement.CommitStartTerminalManeuver(
                 shipId,
-                ExecutableBoundedTerminalManeuverPlan.FromPassiveDrag(drag),
+                ExecutableBoundedTerminalManeuverPlan.FromRadialCoast(selected),
                 ManeuverObjective.ShortestPath,
                 CurrentTime,
                 movement =>
@@ -344,7 +413,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         return capability.ResolveForMass(capability.BaseMassKilograms);
     }
 
-    private void EndActiveLocalMotion(
+    /// <summary>Materializes motion at the commit timestamp and returns any exact fractions needed by replacement movement.</summary>
+    private PreciseManeuverRemainder EndActiveLocalMotion(
         ShipId shipId,
         LocalMotionEndReason reason,
         List<GameFactProposal> factProposals)
@@ -354,9 +424,12 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         if (state is not ShipSpatialState.Moving
             && state is not ShipSpatialState.AnalyticManeuver)
         {
-            return;
+            return default;
         }
 
+        PreciseManeuverRemainder remainder = state is ShipSpatialState.AnalyticManeuver sampled
+            ? sampled.Maneuver.Plan.RadialSampleAt(CurrentTime)?.EvaluatePrecise(CurrentTime).Remainder ?? default
+            : default;
         if (state is ShipSpatialState.AnalyticManeuver
             {
                 Maneuver.Plan.Kind: BoundedTerminalPlanKind.PassiveDrag,
@@ -376,7 +449,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                     $"Ship {shipId} passive drag cancellation did not match its pending agenda event.");
             }
 
-            return;
+            return remainder;
         }
 
         ShipOrder active = _orders.GetActive(shipId)
@@ -449,6 +522,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                 CurrentTime,
                 reason,
                 active.Id)));
+        return remainder;
     }
 
     /// <summary>

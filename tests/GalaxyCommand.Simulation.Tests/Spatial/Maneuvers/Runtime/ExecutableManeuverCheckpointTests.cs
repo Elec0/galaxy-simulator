@@ -4,6 +4,75 @@ namespace GalaxyCommand.Simulation.Tests;
 
 public sealed class ExecutableManeuverCheckpointTests
 {
+    [Fact]
+    public void AddingARadialWaypointDoesNotAllocateGeometryForEverySample()
+    {
+        const int sampleCount = 2_000;
+        RadialRoutePlan planned = StationarySampledPlan(sampleCount);
+        ExecutableBoundedTerminalManeuverPlan plan = ExecutableBoundedTerminalManeuverPlan.FromRadialRoute(planned, planned.Start.Position, null);
+        SimulationTime[] boundary = [new(501)];
+        _ = plan.WithAdditionalBoundaries(boundary);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ExecutableBoundedTerminalManeuverPlan split = plan.WithAdditionalBoundaries(boundary);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(bytes, 0, 8_192);
+        Assert.Equal(2, split.Phases.Count);
+        Assert.Equal(sampleCount, split.InteractionCurves.Count);
+        Assert.Equal(plan.StateAt(boundary[0]), split.StateAt(boundary[0]));
+    }
+
+    [Fact]
+    public void BindingRadialRouteDoesNotDuplicatePerSampleGeometryOrCheckpointRates()
+    {
+        const int sampleCount = 2_000;
+        RadialRoutePlan planned = StationarySampledPlan(sampleCount);
+        _ = ExecutableBoundedTerminalManeuverPlan.FromRadialRoute(planned, planned.Start.Position, null);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ExecutableBoundedTerminalManeuverPlan plan = ExecutableBoundedTerminalManeuverPlan.FromRadialRoute(planned, planned.Start.Position, null);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(bytes, 0, 32_768);
+        Assert.Equal(sampleCount, plan.InteractionCurves.Count);
+        Assert.Equal(planned.EndsAt, plan.InteractionCurves[^1].EndsAt);
+        var payload = Assert.IsType<ExecutableManeuverPayload.RadialRoute>(plan.CaptureCheckpoint().Payload);
+        IReadOnlyList<RadialRouteSampleCheckpoint> rates = Assert.Single(payload.Phases).Samples;
+        Assert.Equal(sampleCount, rates.Count);
+        Assert.Equal(new SimulationDuration(50), rates[^1].Duration);
+    }
+
+    private static RadialRoutePlan StationarySampledPlan(int sampleCount)
+    {
+        var position = new SystemPosition(new SystemId(1), new SpatialPosition(new SpatialCoordinate(0), new SpatialCoordinate(0)));
+        var state = new ShipKinematicState(position, ShipVelocity.Zero, ShipHeading.Zero);
+        AnalyticManeuverSegment[] samples = Enumerable.Range(0, sampleCount).Select(index =>
+            new AnalyticManeuverSegment(new SimulationTime((ulong)index * 50), new SimulationTime((ulong)(index + 1) * 50),
+                state, ShipAcceleration.Zero, ShipAngularRate.Zero) { StartRemainder = PreciseManeuverRemainder.Zero }).ToArray();
+        return new RadialRoutePlan([new RadialRoutePhase(ManeuverPhaseKind.Accelerate, samples)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelectedRadialRouteRejectsAnIntermediateDiscontinuityEvenWhenTheTerminalStateAgrees(bool fractional)
+    {
+        ShipKinematicState start = State(ShipVelocity.Zero);
+        ShipKinematicState incorrect = fractional ? start : start with { Position = Position(1) };
+        var middle = new AnalyticManeuverSegment(new(50), new(100), incorrect, ShipAcceleration.Zero, ShipAngularRate.Zero)
+        {
+            StartRemainder = fractional ? new PreciseManeuverRemainder(1, 0, 0, 0, 0) : default,
+        };
+        var planned = new RadialRoutePlan([new RadialRoutePhase(ManeuverPhaseKind.Accelerate, [
+            new AnalyticManeuverSegment(new(0), new(50), start, ShipAcceleration.Zero, ShipAngularRate.Zero),
+            middle,
+            new AnalyticManeuverSegment(new(100), new(150), start, ShipAcceleration.Zero, ShipAngularRate.Zero),
+        ])]);
+
+        Assert.Throws<ArgumentException>(() => ExecutableBoundedTerminalManeuverPlan.FromRadialRoute(planned, start.Position, null));
+    }
+
     [Theory]
     [InlineData(0, 0, 90_000)]
     [InlineData(90, 0, 90_000)]

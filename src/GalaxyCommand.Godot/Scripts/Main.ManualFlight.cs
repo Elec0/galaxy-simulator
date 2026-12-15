@@ -10,6 +10,7 @@ public partial class Main
     private Label _manualFlightStatus = null!;
     private Label _manualFlightNotice = null!;
     private Button _manualFlightMode = null!;
+    private Button _manualCruise = null!;
     private CheckButton _followManualFlight = null!;
     private Button _releaseManualFlight = null!;
     private (ShipId Ship, ManualFlightMode Mode)? _manualFlightEngagement;
@@ -37,6 +38,8 @@ public partial class Main
         _manualFlightPanel.AddChild(_manualFlightStatus);
         _manualFlightMode = AddCargoButton(_manualFlightPanel, "ui.flight.use_throttle", ToggleManualFlightMode);
         _manualFlightMode.Name = "ManualFlightMode";
+        _manualCruise = AddCargoButton(_manualFlightPanel, "ui.flight.cruise.arm", RequestManualCruiseToggle);
+        _manualCruise.Name = "ToggleManualCruise";
         _followManualFlight = new CheckButton { Name = "FollowManualFlightShip", ButtonPressed = true };
         AddCargoFocusStyle(_followManualFlight);
         _followManualFlight.Toggled += _ => RefreshPresentation();
@@ -79,6 +82,13 @@ public partial class Main
                 flight.Mode == ManualFlightMode.Throttle ? ManualFlightMode.Momentary : ManualFlightMode.Throttle));
     }
 
+    /// <summary>Queues the cruise toggle for the ship piloted when the action was triggered.</summary>
+    private void RequestManualCruiseToggle()
+    {
+        if (_session.ManualFlight is { } flight)
+            _input.EnqueueGameplay(_player, new ToggleManualCruiseCommand(flight.ShipId));
+    }
+
     /// <summary>Captures physical keyboard edges for the observed ship, leaving native text entry to its focused control.</summary>
     private bool CaptureManualFlightKey(InputEvent input)
     {
@@ -86,7 +96,15 @@ public partial class Main
             || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
             return false;
 
-        ManualFlightInput control = (key.PhysicalKeycode == Key.None ? key.Keycode : key.PhysicalKeycode) switch
+        Key physicalKey = key.PhysicalKeycode == Key.None ? key.Keycode : key.PhysicalKeycode;
+        if (physicalKey == Key.C && !key.CtrlPressed && !key.MetaPressed && !key.AltPressed && !key.ShiftPressed)
+        {
+            GetViewport().SetInputAsHandled();
+            if (key.Pressed && !key.Echo) RequestManualCruiseToggle();
+            return true;
+        }
+
+        ManualFlightInput control = physicalKey switch
         {
             Key.W => ManualFlightInput.Forward,
             Key.S => ManualFlightInput.ReverseOrBrake,
@@ -193,6 +211,7 @@ public partial class Main
         {
             bool throttle = flight.Mode == ManualFlightMode.Throttle;
             SetFlightButtonLabel(_manualFlightMode, throttle ? "ui.flight.use_momentary" : "ui.flight.use_throttle");
+            RefreshManualCruise(flight.CruiseState);
             _manualFlightStatus.Text = throttle
                 ? UiLocalization.Text("ui.flight.status_throttle", ("ship", flight.ShipId.Value),
                     ("speed", ((flight.TargetVelocityMillimetersPerSecond ?? 0) / 1000m).ToString("0.###", UiLocalization.Culture)))
@@ -222,6 +241,22 @@ public partial class Main
         if (_framedManualFlightLoss != _lastManualFlightLoss && _lastManualFlightLoss is { } newLoss)
             _map.CenterFlightCamera(FindFlightShipPosition(newLoss.ShipId) ?? newLoss.LastPosition);
         _framedManualFlightLoss = _lastManualFlightLoss;
+    }
+
+    /// <summary>Shows the authoritative cruise phase and the control available in that phase.</summary>
+    private void RefreshManualCruise(ManualCruiseState state)
+    {
+        string phase = state switch
+        {
+            ManualCruiseState.Armed => "armed",
+            ManualCruiseState.Cruising => "active",
+            ManualCruiseState.Dropout => "dropout",
+            _ => "arm",
+        };
+        _manualCruise.Disabled = state == ManualCruiseState.Dropout;
+        SetFlightButtonLabel(_manualCruise, $"ui.flight.cruise.{phase}");
+        _manualCruise.TooltipText = _manualCruise.AccessibilityDescription =
+            UiLocalization.Text($"ui.flight.cruise.{phase}_help");
     }
 
     private SystemPosition? FindFlightShipPosition(ShipId ship) =>

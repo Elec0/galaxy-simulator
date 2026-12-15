@@ -101,7 +101,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             MoveShipGroupCommand groupMove => HandleGroupMove(envelope.Source, groupMove),
             CancelShipOrderCommand cancel => HandleCancel(envelope.Source, cancel),
             CancelShipGroupCommand groupCancel => HandleGroupCancel(envelope.Source, groupCancel),
-            TakeManualFlightControlCommand or ReleaseManualFlightControlCommand or SetManualFlightModeCommand or SetManualFlightInputCommand
+            TakeManualFlightControlCommand or ReleaseManualFlightControlCommand or SetManualFlightModeCommand
+                or SetManualFlightInputCommand or ToggleManualCruiseCommand
                 => HandleManualFlight(envelope),
             BeginScriptedOverrideCommand begin =>
                 HandleBeginOverride(envelope.Source, begin),

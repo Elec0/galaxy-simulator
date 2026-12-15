@@ -9,7 +9,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         OrderPlacement Placement,
         ShipHeading? RequestedHeading,
         TravelPlan? Plan,
-        ShipActionIntent? Action = null);
+        ShipActionIntent? Action = null,
+        bool FlyThroughPrevious = false);
 
     private sealed record MoveOrderEvaluation(
         MoveOrderProposal? Proposal,

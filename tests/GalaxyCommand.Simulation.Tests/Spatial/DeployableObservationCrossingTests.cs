@@ -40,4 +40,26 @@ public sealed class DeployableObservationCrossingTests
             [GameSessionTestFixture.Position(50, 0)], new SimulationTime(101), null);
         Assert.Equal(new SimulationTime(60), next);
     }
+
+    [Fact]
+    public void ObservationFindsCrossingsBeyondTheFirstSampleOfOneScheduledPhase()
+    {
+        var movement = new SpatialMovement();
+        var ship = new ShipId(1);
+        SystemPosition origin = GameSessionTestFixture.Position(0, 0);
+        movement.Add(ship, origin);
+        var start = new ShipKinematicState(origin, ShipVelocity.Zero, ShipHeading.Zero);
+        ExecutableBoundedTerminalManeuverPlan plan = ExecutableBoundedTerminalManeuverPlan.FromRadialRoute(new(
+            SimulationTime.Zero, start, default, GameSessionTestFixture.Position(40, 0), null,
+            [new(ManeuverPhaseKind.Accelerate, [new(new(500), new(10_000, 0), default), new(new(1_500), new(10_000, 0), default)]),
+             new(ManeuverPhaseKind.ActiveBrake, [new(new(2_000), new(-10_000, 0), default)])]));
+        movement.CommitStartTerminalManeuver(ship, plan, ManeuverObjective.ShortestPath, SimulationTime.Zero, static value => value);
+
+        SimulationTime? next = DeployableObservationCrossings.Next(movement.CaptureInteractionReadView(SimulationTime.Zero),
+            [new ShipSensorCoverageInput(new EntityId(1), ship, new PrincipalId(1), 1)],
+            [GameSessionTestFixture.Position(10, 0)], new SimulationTime(2_000), null);
+
+        Assert.NotNull(next);
+        Assert.Equal(1_341UL, next.Value.Milliseconds);
+    }
 }

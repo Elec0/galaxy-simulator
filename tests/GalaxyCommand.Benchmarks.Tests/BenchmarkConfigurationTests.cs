@@ -56,8 +56,8 @@ public sealed class BenchmarkConfigurationTests
         Assert.Equal(
             5_000_000,
             preset.Parameters[BenchmarkParameterNames.SimulatedDurationMilliseconds]);
-        Assert.Equal(2, preset.Version);
-        Assert.Equal("cbe8c9c70d163ed4", preset.ExpectedDigest);
+        Assert.Equal(3, preset.Version);
+        Assert.Equal("ba22a54fc44facaa", preset.ExpectedDigest);
     }
 
     [Fact]
@@ -66,11 +66,11 @@ public sealed class BenchmarkConfigurationTests
         BenchmarkPreset preset = BenchmarkPresets.Get(
             BenchmarkPresets.NavigationConnectorVolume);
 
-        Assert.Equal(2, preset.Version);
+        Assert.Equal(3, preset.Version);
         Assert.Equal(
             1_000_000,
             preset.Parameters[BenchmarkParameterNames.SimulatedDurationMilliseconds]);
-        Assert.Equal("88e79d6112f53750", preset.ExpectedDigest);
+        Assert.Equal("baaaee1a91c76eeb", preset.ExpectedDigest);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class BenchmarkConfigurationTests
                   "schemaVersion": 1,
                   "scenarioId": "test.custom-crowded",
                   "basePreset": "spatial.one-crowded",
-                  "basePresetVersion": 1,
+                  "basePresetVersion": 2,
                   "parameters": {
                     "shipCount": 20,
                     "activeShipCount": 10
@@ -273,7 +273,7 @@ public sealed class BenchmarkConfigurationTests
             output.ToString(),
             StringComparison.Ordinal);
         Assert.Contains(
-            "\"events\": 6",
+            "\"events\": 7",
             output.ToString(),
             StringComparison.Ordinal);
         Assert.DoesNotContain("benchmark_failure", error.ToString(), StringComparison.Ordinal);

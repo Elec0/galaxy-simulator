@@ -49,7 +49,8 @@ public sealed record WaypointManeuverPlan
             || !ManeuverArrival.EvaluateTerminal(
                 terminalPlan.StateAt(terminalPlan.EndsAt),
                 terminalDestination,
-                requestedHeading: null).PositionSatisfied)
+                requestedHeading: null).PositionSatisfied
+            || !HasOrderedCollinearWaypoints(start.Position, terminalDestination, waypoints))
         {
             return false;
         }
@@ -58,38 +59,17 @@ public sealed record WaypointManeuverPlan
             - start.Position.Position.X.Units;
         Int128 pathY = (Int128)terminalDestination.Position.Y.Units
             - start.Position.Position.Y.Units;
-        Int128 pathLengthSquared = checked(pathX * pathX + pathY * pathY);
-        if (pathLengthSquared == 0)
-        {
-            return false;
-        }
-
         var boundaries = new SimulationTime[waypoints.Count];
-        Int128 previousProgress = 0;
         SimulationTime previousBoundary = terminalPlan.StartsAt;
         for (int index = 0; index < waypoints.Count; index++)
         {
             SystemPosition waypoint = waypoints[index];
-            if (waypoint.SystemId != start.Position.SystemId)
-            {
-                return false;
-            }
-
-            Int128 waypointX = (Int128)waypoint.Position.X.Units
-                - start.Position.Position.X.Units;
-            Int128 waypointY = (Int128)waypoint.Position.Y.Units
-                - start.Position.Position.Y.Units;
-            Int128 cross = checked(pathX * waypointY - pathY * waypointX);
-            Int128 progress = checked(pathX * waypointX + pathY * waypointY);
-            if (cross != 0
-                || progress <= previousProgress
-                || progress >= pathLengthSquared
-                || !TryLocateBoundary(
+            if (!TryLocateBoundary(
                     terminalPlan,
                     start.Position,
                     pathX,
                     pathY,
-                    progress,
+                    ProjectProgress(waypoint, start.Position, pathX, pathY),
                     waypoint,
                     out SimulationTime boundary)
                 || boundary <= previousBoundary)
@@ -99,7 +79,6 @@ public sealed record WaypointManeuverPlan
 
             boundaries[index] = boundary;
             previousBoundary = boundary;
-            previousProgress = progress;
         }
 
         ExecutableBoundedTerminalManeuverPlan split =
@@ -108,6 +87,33 @@ public sealed record WaypointManeuverPlan
             .Select(boundary => FindBoundaryPhase(split, boundary))
             .ToArray();
         plan = new WaypointManeuverPlan(split, waypointPhaseIndices);
+        return true;
+    }
+
+    /// <summary>
+    /// Checks whether a straight plan is worth forecasting. Crossing time and velocity still depend on the selected motion.
+    /// </summary>
+    internal static bool HasOrderedCollinearWaypoints(SystemPosition start, SystemPosition destination,
+        IReadOnlyList<SystemPosition> waypoints)
+    {
+        if (start.SystemId != destination.SystemId || start == destination || waypoints.Count == 0)
+            return false;
+
+        Int128 pathX = (Int128)destination.Position.X.Units - start.Position.X.Units;
+        Int128 pathY = (Int128)destination.Position.Y.Units - start.Position.Y.Units;
+        Int128 pathLengthSquared = checked(pathX * pathX + pathY * pathY);
+        Int128 previousProgress = 0;
+        foreach (SystemPosition waypoint in waypoints)
+        {
+            if (waypoint.SystemId != start.SystemId) return false;
+            Int128 waypointX = (Int128)waypoint.Position.X.Units - start.Position.X.Units;
+            Int128 waypointY = (Int128)waypoint.Position.Y.Units - start.Position.Y.Units;
+            Int128 cross = checked(pathX * waypointY - pathY * waypointX);
+            Int128 progress = checked(pathX * waypointX + pathY * waypointY);
+            if (cross != 0 || progress <= previousProgress || progress >= pathLengthSquared) return false;
+            previousProgress = progress;
+        }
+
         return true;
     }
 

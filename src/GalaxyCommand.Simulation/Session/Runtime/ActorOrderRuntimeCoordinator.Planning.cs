@@ -78,9 +78,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             fact);
 
     /// <summary>
-    /// Emits only the two semantic cruise transitions. Boundaries inserted for
-    /// waypoints inside a spool or cruise phase retain the same adjacent phase
-    /// kind and therefore remain diagnostic-only.
+    /// Emits semantic cruise transitions for both current radial routes and
+    /// restored legacy schedules. Inserted waypoint boundaries retain the
+    /// same phase kind and therefore remain diagnostic-only.
     /// </summary>
     private void AddCruiseTransitionProposal(
         ShipId shipId,
@@ -97,10 +97,10 @@ internal sealed partial class ActorOrderRuntimeCoordinator
 
         ManeuverPhaseKind ending = maneuver.Plan.Phases[boundary.PhaseIndex].Kind;
         ManeuverPhaseKind starting = maneuver.Plan.Phases[nextIndex].Kind;
-        bool entersCruise = ending == ManeuverPhaseKind.MovingSpool
-            && starting == ManeuverPhaseKind.CruiseTravel;
+        bool entersCruise = starting == ManeuverPhaseKind.CruiseTravel
+            && ending != ManeuverPhaseKind.CruiseTravel;
         bool dropsOut = ending == ManeuverPhaseKind.CruiseTravel
-            && starting == ManeuverPhaseKind.ActiveBrake;
+            && starting is ManeuverPhaseKind.CruiseDropoutBrake or ManeuverPhaseKind.ActiveBrake;
         if (!entersCruise && !dropsOut)
         {
             return;

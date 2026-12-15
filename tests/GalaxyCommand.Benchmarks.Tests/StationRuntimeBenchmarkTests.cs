@@ -7,13 +7,13 @@ namespace GalaxyCommand.Benchmarks.Tests;
 public sealed class StationRuntimeBenchmarkTests
 {
     [Theory]
-    [InlineData("station.many-quiet-sites", "e21d7b29856a7fdc")]
-    [InlineData("station.one-crowded", "20d3c733a3ad8d39")]
-    [InlineData("station.partial-deliveries", "f9bc7472872ca386")]
+    [InlineData("station.many-quiet-sites", "712586965ac719ac")]
+    [InlineData("station.one-crowded", "8f2e3a014ce3e37a")]
+    [InlineData("station.partial-deliveries", "6cff00b45e6bc654")]
     public void CanonicalPresetsPinTheGateFormatVersion(string preset, string digest)
     {
         ResolvedBenchmarkScenario configuration = BenchmarkScenarioResolver.ResolvePreset(preset, new Dictionary<string, long>());
-        Assert.Equal(4, configuration.BasePresetVersion);
+        Assert.Equal(5, configuration.BasePresetVersion);
         Assert.Equal(digest, configuration.ExpectedDigest);
     }
 

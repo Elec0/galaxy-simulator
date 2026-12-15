@@ -17,7 +17,14 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         MoveOrderProposal proposal = evaluation.Proposal
             ?? throw new InvalidOperationException(
                 "Accepted move-order evaluation produced no proposal.");
-        CommitMove(proposal, transitions, factProposals);
+        PreparedLinkedRoute? extension = null;
+        if (proposal.FlyThroughPrevious && !IsManualFlightShip(proposal.ShipId)
+            && !TryPrepareLinkedAppend(proposal, out extension))
+        {
+            return new GameplayCommandHandlingResult(CommandResult.Rejected(CommandRejectionCodes.InvalidState,
+                "The ship cannot fly through the queued positions from its current course."));
+        }
+        CommitMove(proposal, transitions, factProposals, extension);
         AddOrderTransitionProposals(transitions, factProposals);
         return new GameplayCommandHandlingResult(
             CommandResult.Accepted(),
@@ -66,7 +73,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     private void CommitMove(
         MoveOrderProposal proposal,
         List<ShipOrderTransition> transitions,
-        List<GameFactProposal> factProposals)
+        List<GameFactProposal> factProposals,
+        PreparedLinkedRoute? extension = null)
     {
         ArgumentNullException.ThrowIfNull(proposal);
         ArgumentNullException.ThrowIfNull(transitions);
@@ -75,7 +83,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             proposal.Source,
             proposal.Destination,
             proposal.RequestedHeading,
-            proposal.Action);
+            proposal.Action,
+            proposal.FlyThroughPrevious);
         if (IsManualFlightShip(proposal.ShipId))
         {
             _orders.PlaceManualFlightOrder(proposal.ShipId, order, proposal.Placement, transitions);
@@ -85,7 +94,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         switch (proposal.Placement)
         {
             case OrderPlacement.ReplaceAll:
-                EndActiveLocalMotion(
+                bool dropsOut = _movement.GetState(proposal.ShipId) is ShipSpatialState.AnalyticManeuver
+                    { Maneuver.CurrentPhase.Kind: ManeuverPhaseKind.CruiseTravel or ManeuverPhaseKind.CruiseDropoutBrake };
+                PreciseManeuverRemainder remainder = EndActiveLocalMotion(
                     proposal.ShipId,
                     LocalMotionEndReason.ReplacedByCommand,
                     factProposals);
@@ -105,7 +116,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                 StartOrContinueOrders(
                     proposal.ShipId,
                     transitions,
-                    factProposals);
+                    factProposals,
+                    remainder,
+                    dropsOut);
                 break;
             case OrderPlacement.Append:
                 bool becameActive = _orders.Append(
@@ -114,6 +127,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                     transitions);
                 if (becameActive)
                 {
+                    // Orderless radial coast still owns a physical schedule until the newly active move takes over.
+                    PreciseManeuverRemainder coastingRemainder = EndActiveLocalMotion(
+                        proposal.ShipId, LocalMotionEndReason.ReplacedByCommand, factProposals);
                     if (proposal.Plan is { } appendedPlan)
                     {
                         _orders.SetPlan(
@@ -126,7 +142,16 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                     StartOrContinueOrders(
                         proposal.ShipId,
                         transitions,
-                        factProposals);
+                        factProposals,
+                        coastingRemainder);
+                }
+                else if (extension is { } linked)
+                {
+                    ShipOrder prior = _orders.GetActive(proposal.ShipId)!;
+                    EndActiveLocalMotion(proposal.ShipId, LocalMotionEndReason.ReplacedByCommand, factProposals);
+                    // The hypothetical append has no ID until admission allocates the order.
+                    ShipOrderId[] successors = linked.Successors.Select(id => id.Value == 0 ? order.Id : id).ToArray();
+                    StartTerminalManeuver(proposal.ShipId, prior, linked.Plan, linked.WaypointIndices, factProposals, successors);
                 }
 
                 break;
@@ -204,13 +229,16 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     {
         ArgumentNullException.ThrowIfNull(transitions);
         ArgumentNullException.ThrowIfNull(factProposals);
-        if (proposal.WasActive)
-        {
-            EndActiveLocalMotion(
+        bool changesLinkedRoute = !proposal.WasActive
+            && _orders.GetActive(proposal.ShipId)?.LinkedMoveOrders.Contains(proposal.OrderId) == true;
+        bool dropCruise = changesLinkedRoute && _movement.GetState(proposal.ShipId) is ShipSpatialState.AnalyticManeuver
+            { Maneuver.CurrentPhase.Kind: ManeuverPhaseKind.CruiseTravel or ManeuverPhaseKind.CruiseDropoutBrake };
+        PreciseManeuverRemainder remainder = proposal.WasActive || changesLinkedRoute
+            ? EndActiveLocalMotion(
                 proposal.ShipId,
-                LocalMotionEndReason.CancelledByCommand,
-                factProposals);
-        }
+                changesLinkedRoute ? LocalMotionEndReason.ReplacedByCommand : LocalMotionEndReason.CancelledByCommand,
+                factProposals)
+            : default;
 
         CancelOrderDisposition disposition =
             _orders.Cancel(
@@ -223,18 +251,20 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                 $"Evaluated order {proposal.OrderId} disappeared before commit.");
         }
 
-        if (disposition == CancelOrderDisposition.Active)
+        if (disposition == CancelOrderDisposition.Active || changesLinkedRoute)
         {
             if (_orders.GetActive(proposal.ShipId) is not null)
             {
                 StartOrContinueOrders(
                     proposal.ShipId,
                     transitions,
-                    factProposals);
+                    factProposals,
+                    remainder,
+                    dropCruise);
             }
             else
             {
-                StartPassiveDrag(proposal.ShipId);
+                StartPassiveDrag(proposal.ShipId, remainder);
             }
         }
     }
@@ -268,7 +298,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                     command.Destination,
                     command.Placement,
                     command.RequestedHeading,
-                    null),
+                    null,
+                    FlyThroughPrevious: command.FlyThroughPrevious),
                 null);
         }
 
@@ -294,7 +325,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                 command.Destination,
                 command.Placement,
                 command.RequestedHeading,
-                plan),
+                plan,
+                FlyThroughPrevious: command.FlyThroughPrevious),
             null);
     }
 
@@ -454,7 +486,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                 "Accepted end-override evaluation produced no proposal.");
         var transitions = new List<ShipOrderTransition>();
         var factProposals = new List<GameFactProposal>();
-        EndActiveLocalMotion(
+        PreciseManeuverRemainder remainder = EndActiveLocalMotion(
             proposal.ShipId,
             LocalMotionEndReason.ScriptedOverrideEnded,
             factProposals);
@@ -466,7 +498,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         StartOrContinueOrders(
             proposal.ShipId,
             transitions,
-            factProposals);
+            factProposals,
+            remainder);
         AddOrderTransitionProposals(transitions, factProposals);
         return new GameplayCommandHandlingResult(
             CommandResult.Accepted(),

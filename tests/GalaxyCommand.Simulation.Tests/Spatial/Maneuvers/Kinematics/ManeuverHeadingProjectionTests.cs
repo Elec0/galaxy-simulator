@@ -86,6 +86,20 @@ public sealed class ManeuverHeadingProjectionTests
         Assert.Equal(new ShipAcceleration(3_677, -4_808), acceleration);
     }
 
+    [Theory]
+    [InlineData(0, 6_000L, 800L, 6_000L, -800L)]
+    [InlineData(90_000, -1_200L, -1_700L, 1_700L, 1_200L)]
+    [InlineData(45_000, 6_000L, 800L, 3_677L, -4_808L)]
+    [InlineData(30_000, 6_000L, -800L, 5_596L, -2_307L)]
+    [InlineData(0, long.MinValue, long.MaxValue, long.MinValue, -long.MaxValue)]
+    public void IndependentThrustProjectsBothSignedAxesWithoutScaling(
+        uint heading, long forward, long right, long expectedX, long expectedY)
+    {
+        ShipAcceleration acceleration = ManeuverHeadingProjection.ProjectIndependent(new ShipHeading(heading), forward, right);
+
+        Assert.Equal(new ShipAcceleration(expectedX, expectedY), acceleration);
+    }
+
     [Fact]
     public void ReversePrecisionProjectsOppositeForwardHeading()
     {

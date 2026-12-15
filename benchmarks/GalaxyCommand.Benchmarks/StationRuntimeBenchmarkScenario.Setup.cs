@@ -19,11 +19,16 @@ internal sealed partial class StationRuntimeBenchmarkScenario
         ulong throughput = configuration.GetUInt64(BenchmarkParameterNames.BuilderThroughput);
         ulong duration = configuration.GetUInt64(BenchmarkParameterNames.SimulatedDurationMilliseconds);
         long goal = ((count + systems - 1L) / systems + 1) * 100;
-        string speed = Math.Max(1, goal * 1000 / (long)duration).ToString(CultureInfo.InvariantCulture);
+        long surveySpeed = Math.Max(1, goal * 1000 / (long)duration);
+        string speed = surveySpeed.ToString(CultureInfo.InvariantCulture);
         var maneuver = new ShipManeuverCapability(10000, ManeuverAcceleration.ParseMetersPerSecondSquared("1000"), null,
             ManeuverSpeed.ParseMetersPerSecond(speed), ManeuverSpeed.ParseMetersPerSecond(speed),
             ManeuverTurnRate.ParseDegreesPerSecond("360"), new(1000));
-        var observer = new ShipDesign(new(1), "Station Benchmark Observer", new([], new(1)), new(32), maneuver, 30, 100);
+        // Scale observer thrust with survey speed so differently sized fixtures retain a comparable acceleration profile.
+        var surveyManeuver = new ShipManeuverCapability(10000,
+            ManeuverAcceleration.ParseMetersPerSecondSquared((2 * surveySpeed).ToString(CultureInfo.InvariantCulture)), null,
+            maneuver.MaximumSubCruiseSpeed, maneuver.CruiseSpeed, maneuver.TurnRate, maneuver.MovingSpoolDuration);
+        var observer = new ShipDesign(new(1), "Station Benchmark Observer", new([], new(1)), new(32), surveyManeuver, 30, 100);
         var builder = new ShipDesign(new(2), "Station Benchmark Builder", new([], new(1)), new(loss ? material + 64 : 32), maneuver, 0, 100,
             new StationConstructionCapability(0, new(throughput)));
         var ships = new List<InitialShipSetup>();

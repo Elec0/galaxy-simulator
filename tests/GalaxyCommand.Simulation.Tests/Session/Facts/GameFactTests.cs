@@ -299,7 +299,9 @@ public sealed class GameFactTests
         Assert.NotEqual(cancelled.MotionId, replacement.MotionId);
         GameFactEnvelope[] beforeCancelledBoundary = ReadAll(session);
 
-        session.AdvanceTo(new SimulationTime(4_000));
+        SimulationTime cancelledAt = cancelled.NextBoundary!.Timestamp;
+        SimulationTime replacementAt = replacement.NextBoundary!.Timestamp;
+        session.AdvanceTo(cancelledAt > replacementAt ? cancelledAt : replacementAt);
 
         Assert.Equal(beforeCancelledBoundary, ReadAll(session));
         Assert.DoesNotContain(session.EventRecords, record => record.Timestamp >= new SimulationTime(1_000)

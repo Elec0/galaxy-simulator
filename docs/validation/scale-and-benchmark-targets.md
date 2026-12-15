@@ -540,3 +540,14 @@ invariance. The optional grouped-loss fixture also covers storage/base
 destruction, recoverable fields and collection. See
 [Station runtime performance and determinism](station-runtime-performance.md)
 for the proof boundary, event-gate optimization and measured tradeoffs.
+
+TASK-139 advances the station presets to version 5. The moving observers now
+start their survey at the module-work boundary, and their acceleration scales
+with their authored survey speed. This keeps the moving coverage exercise
+aligned with station work when active routes use radial thrust and drag.
+
+| Preset | Version 5 digest |
+| --- | --- |
+| `station.many-quiet-sites` | `712586965ac719ac` |
+| `station.one-crowded` | `8f2e3a014ce3e37a` |
+| `station.partial-deliveries` | `6cff00b45e6bc654` |

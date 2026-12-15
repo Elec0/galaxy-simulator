@@ -178,7 +178,7 @@ public static class BenchmarkPresets
                     (BenchmarkParameterNames.FactRetentionCapacity, 50_000),
                     (BenchmarkParameterNames.TravelDurationMilliseconds, 1_000),
                     (BenchmarkParameterNames.DestinationDistance, 100)),
-                "92f748f87de3d720"),
+                "60915a12608915b4", version: 2),
             new(
                 SpatialOneCrowded,
                 true,
@@ -193,7 +193,7 @@ public static class BenchmarkPresets
                     (BenchmarkParameterNames.FactRetentionCapacity, 25_000),
                     (BenchmarkParameterNames.TravelDurationMilliseconds, 1_000),
                     (BenchmarkParameterNames.DestinationDistance, 100)),
-                "2e7b8e468f47a265"),
+                "852985c312b9acb9", version: 2),
             new(
                 NavigationConnectorVolume,
                 true,
@@ -208,8 +208,8 @@ public static class BenchmarkPresets
                     (BenchmarkParameterNames.FactRetentionCapacity, 100_000),
                     (BenchmarkParameterNames.TravelDurationMilliseconds, 100),
                     (BenchmarkParameterNames.DestinationDistance, 100)),
-                "88e79d6112f53750",
-                version: 2),
+                "baaaee1a91c76eeb",
+                version: 3),
             new(
                 FactsRetentionAndRead,
                 true,
@@ -222,7 +222,7 @@ public static class BenchmarkPresets
                     (BenchmarkParameterNames.FactRetentionCapacity, 50_000),
                     (BenchmarkParameterNames.TravelDurationMilliseconds, 1_000),
                     (BenchmarkParameterNames.DestinationDistance, 100)),
-                "9ffab4f2262b68b6"),
+                "53eb34dc3f08818d", version: 2),
             new(
                 ManeuverRepeatedReplanning,
                 true,
@@ -236,7 +236,7 @@ public static class BenchmarkPresets
                     (BenchmarkParameterNames.FactRetentionCapacity, 10_000),
                     (BenchmarkParameterNames.TravelDurationMilliseconds, 1_000),
                     (BenchmarkParameterNames.DestinationDistance, 1_000_000)),
-                "cbe8c9c70d163ed4", version: 2),
+                "ba22a54fc44facaa", version: 3),
         ];
         BenchmarkPreset reference = values.Single(value => value.Id == InteractionScopedProximity);
         BenchmarkPreset prepared = new(InteractionPreparedProximity, true, reference.Parameters, reference.ExpectedDigest);
@@ -322,8 +322,8 @@ public static class BenchmarkPresets
         };
         BenchmarkPreset[] sessions =
         [
-            new(InteractionSessionSerial, true, sessionParameters, "84ffd9ae5f2cf9b3", version: 2),
-            new(InteractionSessionBatched, true, sessionBatchParameters, "84ffd9ae5f2cf9b3", version: 2),
+            new(InteractionSessionSerial, true, sessionParameters, "5ef8febb34ea8bf2", version: 3),
+            new(InteractionSessionBatched, true, sessionBatchParameters, "5ef8febb34ea8bf2", version: 3),
             new(StationarySessionSerial, true, sessionParameters),
             new(StationarySessionBatched, true, sessionBatchParameters),
         ];
@@ -366,14 +366,14 @@ public static class BenchmarkPresets
             (BenchmarkParameterNames.FactRetentionCapacity, 100000));
         BenchmarkPreset[] stations =
         [
-            new(StationManyQuiet, true, stationParameters, "e21d7b29856a7fdc", version: 4),
+            new(StationManyQuiet, true, stationParameters, "712586965ac719ac", version: 5),
             new(StationOneCrowded, true, new Dictionary<string, long>(stationParameters)
-            { [BenchmarkParameterNames.SystemCount] = 1, [BenchmarkParameterNames.StationCount] = 64, [BenchmarkParameterNames.ActiveStationCount] = 64 }, "20d3c733a3ad8d39", version: 4),
+            { [BenchmarkParameterNames.SystemCount] = 1, [BenchmarkParameterNames.StationCount] = 64, [BenchmarkParameterNames.ActiveStationCount] = 64 }, "8f2e3a014ce3e37a", version: 5),
             new(StationPartialDeliveries, true, new Dictionary<string, long>(stationParameters)
             { [BenchmarkParameterNames.SystemCount] = 4, [BenchmarkParameterNames.StationCount] = 32, [BenchmarkParameterNames.ActiveStationCount] = 32,
                 [BenchmarkParameterNames.ConstructionWork] = 48, [BenchmarkParameterNames.ConstructionMaterials] = 24,
                 [BenchmarkParameterNames.DeliveryWaves] = 6, [BenchmarkParameterNames.SimulatedDurationMilliseconds] = 96000,
-                [BenchmarkParameterNames.RestoreAtMilliseconds] = 64001 }, "f9bc7472872ca386", version: 4),
+                [BenchmarkParameterNames.RestoreAtMilliseconds] = 64001 }, "6cff00b45e6bc654", version: 5),
         ];
         return new ReadOnlyDictionary<string, BenchmarkPreset>(
             values.Append(prepared).Concat(indexes).Concat(runtime).Concat(sweeps).Concat(runtimeSweeps).Concat(batchSweeps).Concat(sessions).Concat(observations).Concat(cargo).Concat(stations).ToDictionary(value => value.Id, StringComparer.Ordinal));

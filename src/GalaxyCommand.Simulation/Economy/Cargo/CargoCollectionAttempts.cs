@@ -187,15 +187,31 @@ internal sealed partial class CargoCollectionAttemptOwner
             PreparedInteractionPoint.Capture(InteractionPhaseCurve.Fixed(target, view.Timestamp, view.Timestamp), view.Timestamp), range);
     }
 
-    /// <summary>Forecasts only the known current phase; physical boundary commits rebind later phases before evaluation.</summary>
+    /// <summary>Forecasts through the committed motion of the current scheduled phase.</summary>
     private static SimulationTime? ForecastExit(InteractionSpatialReadView view, ShipId ship, SystemPosition target, ulong range, SimulationTime through)
     {
+        SimulationTime now = view.Timestamp;
+        if (through < now) return null;
+
         InteractionSpatialParticipant? participant = view.Get(ship);
-        InteractionPhaseCurve? curve = participant?.ManeuverPlan is { } plan
-            ? plan.InteractionCurves.LastOrDefault(phase => phase.StartsAt <= view.Timestamp && phase.EndsAt > view.Timestamp)
-            : InteractionProximityQuery.Instant(participant, view.Timestamp);
-        return curve is null || through < view.Timestamp ? null
-            : CargoCollectionRangeForecast.FirstStrictExit(curve, target, view.Timestamp, through, range);
+        if (participant?.ManeuverPlan is not { } plan)
+        {
+            InteractionPhaseCurve? instant = InteractionProximityQuery.Instant(participant, now);
+            return instant is null ? null : CargoCollectionRangeForecast.FirstStrictExit(instant, target, now, through, range);
+        }
+
+        // A scheduled phase can retain several geometry samples. Only the phase boundary
+        // refreshes the forecast, so a crossing in a later sample must be scheduled here.
+        ManeuverScheduledPhase phase = plan.Phases.FirstOrDefault(item => item.StartsAt <= now && item.EndsAt > now);
+        if (phase.EndsAt <= now) return null;
+        SimulationTime forecastEnd = through < phase.EndsAt ? through : phase.EndsAt;
+        for (int index = plan.FirstInteractionCurveEndingAfter(now); index < plan.InteractionCurves.Count; index++)
+        {
+            if (plan.InteractionCurveStartsAt(index) > forecastEnd) break;
+            if (CargoCollectionRangeForecast.FirstStrictExit(plan.InteractionCurves[index], target, now, forecastEnd, range) is { } exit)
+                return exit;
+        }
+        return null;
     }
 
     /// <summary>Detects missing or changed attempt capacity before cancelling or committing any other owned resource.</summary>
