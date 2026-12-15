@@ -5,7 +5,7 @@ public sealed partial class GameSession
     /// <summary>Internal committed-cause handoff for destruction outcomes; combat resolution remains with its owning domain.</summary>
     internal StationDestructionResult CommitStationDestruction(StationDestructionRequest request)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         ArgumentNullException.ThrowIfNull(request);
         if (request.Trigger is CargoDispositionTrigger.Command command)
         {

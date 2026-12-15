@@ -126,7 +126,7 @@ public partial class Main
     private void ApplyManualFlightKey(ShipId capturedShip, ManualFlightInput key, bool pressed)
     {
         if (_session.ManualFlight is not { } flight || flight.ShipId != capturedShip
-            || _pacing.IsPaused || _mapPointing is not null || CrossSurfaceModalVisible())
+            || _pacing.IsPaused || _mapPointing is not null || ManualFlightModalBlocksInput)
             return;
 
         ManualFlightInput updated = pressed ? _heldManualFlightKeys | key : _heldManualFlightKeys & ~key;
@@ -180,8 +180,9 @@ public partial class Main
             }
         }
 
-        if (_manualFlightClearRequested || _pacing.IsPaused || _mapPointing is not null || CrossSurfaceModalVisible()
-            || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+        bool focusedText = GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit;
+        if (_manualFlightClearRequested || _pacing.IsPaused || _mapPointing is not null || ManualFlightModalBlocksInput
+            || focusedText && !PendingInputPredatesSessionMenu)
             ClearManualFlightKeys();
         _manualFlightClearRequested = false;
     }

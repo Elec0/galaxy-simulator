@@ -2,11 +2,13 @@ namespace GalaxyCommand.Simulation;
 
 internal sealed partial class ActorOrderRuntimeCoordinator
 {
+    /// <summary>Admits one ordinary move using live evaluation or the ready result of a captured move.</summary>
     private GameplayCommandHandlingResult HandleMove(
         CommandSource source,
-        MoveShipCommand command)
+        MoveShipCommand command,
+        PreparedMove? prepared)
     {
-        MoveOrderEvaluation evaluation = EvaluateMove(source, command);
+        MoveOrderEvaluation evaluation = prepared is null ? EvaluateMove(source, command) : prepared.Evaluation;
         if (evaluation.Rejection is { } rejection)
         {
             return new GameplayCommandHandlingResult(rejection);
@@ -17,14 +19,13 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         MoveOrderProposal proposal = evaluation.Proposal
             ?? throw new InvalidOperationException(
                 "Accepted move-order evaluation produced no proposal.");
-        PreparedLinkedRoute? extension = null;
-        if (proposal.FlyThroughPrevious && !IsManualFlightShip(proposal.ShipId)
+        PreparedLinkedRoute? extension = prepared?.Extension;
+        if (prepared is null && proposal.FlyThroughPrevious && !IsManualFlightShip(proposal.ShipId)
             && !TryPrepareLinkedAppend(proposal, out extension))
         {
-            return new GameplayCommandHandlingResult(CommandResult.Rejected(CommandRejectionCodes.InvalidState,
-                "The ship cannot fly through the queued positions from its current course."));
+            return new GameplayCommandHandlingResult(UnreachableLinkedMove());
         }
-        CommitMove(proposal, transitions, factProposals, extension);
+        CommitMove(proposal, transitions, factProposals, extension, prepared?.InitialRoute);
         AddOrderTransitionProposals(transitions, factProposals);
         return new GameplayCommandHandlingResult(
             CommandResult.Accepted(),
@@ -37,9 +38,10 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     /// </summary>
     private GameplayCommandHandlingResult HandleGroupMove(
         CommandSource source,
-        MoveShipGroupCommand command)
+        MoveShipGroupCommand command,
+        GroupMoveWork? prepared = null)
     {
-        GroupMoveOrderEvaluation evaluation = EvaluateGroupMove(source, command);
+        GroupMoveOrderEvaluation evaluation = prepared?.Evaluation ?? EvaluateGroupMove(source, command);
         if (evaluation.Rejection is { } rejection)
         {
             return new GameplayCommandHandlingResult(rejection);
@@ -54,9 +56,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         // Commit only after every member has read the same state. Evaluating
         // during this loop would turn a rejected one-shot command into a
         // partial replacement of earlier members' work.
-        foreach (MoveOrderProposal proposal in proposals)
+        for (int index = 0; index < proposals.Count; index++)
         {
-            CommitMove(proposal, transitions, factProposals);
+            CommitMove(proposals[index], transitions, factProposals, preparedRoute: prepared?.Routes[index]);
         }
 
         AddOrderTransitionProposals(transitions, factProposals);
@@ -74,7 +76,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         MoveOrderProposal proposal,
         List<ShipOrderTransition> transitions,
         List<GameFactProposal> factProposals,
-        PreparedLinkedRoute? extension = null)
+        PreparedLinkedRoute? extension = null,
+        PreparedLocalRoute? preparedRoute = null)
     {
         ArgumentNullException.ThrowIfNull(proposal);
         ArgumentNullException.ThrowIfNull(transitions);
@@ -118,7 +121,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                     transitions,
                     factProposals,
                     remainder,
-                    dropsOut);
+                    dropsOut,
+                    preparedRoute);
                 break;
             case OrderPlacement.Append:
                 bool becameActive = _orders.Append(
@@ -143,7 +147,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                         proposal.ShipId,
                         transitions,
                         factProposals,
-                        coastingRemainder);
+                        coastingRemainder,
+                        preparedRoute: preparedRoute);
                 }
                 else if (extension is { } linked)
                 {
@@ -345,30 +350,16 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             command.Destination);
         if (destinations.Count != command.ShipIds.Count)
         {
-            return new GroupMoveOrderEvaluation(
-                null,
-                CommandResult.Rejected(
-                    CommandRejectionCodes.InvalidIntent,
-                    "The group formation resolver did not return one destination per ship."));
+            return new GroupMoveOrderEvaluation(null, InvalidGroupFormation());
         }
 
         var proposals = new List<MoveOrderProposal>(command.ShipIds.Count);
         for (int index = 0; index < command.ShipIds.Count; index++)
         {
-            MoveOrderEvaluation member = EvaluateMove(
-                source,
-                new MoveShipCommand(
-                    command.ShipIds[index],
-                    new NavigationDestination.Position(destinations[index]),
-                    OrderPlacement.ReplaceAll));
+            MoveOrderEvaluation member = EvaluateGroupMoveMember(source, command.ShipIds[index], destinations[index]);
             if (member.Rejection is { } rejection)
             {
-                return new GroupMoveOrderEvaluation(
-                    null,
-                    CommandResult.Rejected(
-                        rejection.RejectionCode
-                            ?? CommandRejectionCodes.InvalidState,
-                        $"Group move rejected for ship {command.ShipIds[index]}: {rejection.Reason}"));
+                return new GroupMoveOrderEvaluation(null, rejection);
             }
 
             proposals.Add(member.Proposal
@@ -377,6 +368,17 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }
 
         return new GroupMoveOrderEvaluation(proposals, null);
+    }
+
+    /// <summary>Applies the ordinary move preflight and identifies the member when rejecting a whole group.</summary>
+    private MoveOrderEvaluation EvaluateGroupMoveMember(CommandSource source, ShipId ship, SystemPosition destination)
+    {
+        MoveOrderEvaluation member = EvaluateMove(source,
+            new MoveShipCommand(ship, new NavigationDestination.Position(destination), OrderPlacement.ReplaceAll));
+        return member.Rejection is { } rejection
+            ? new MoveOrderEvaluation(null, CommandResult.Rejected(rejection.RejectionCode ?? CommandRejectionCodes.InvalidState,
+                $"Group move rejected for ship {ship}: {rejection.Reason}"))
+            : member;
     }
 
     private CancelOrderEvaluation EvaluateCancel(

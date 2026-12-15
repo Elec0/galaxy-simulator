@@ -18,6 +18,14 @@ func settle():
     await process_frame
     await process_frame
 
+func settle_move_burst(main, timeout_msec):
+    await settle()
+    var planning = main.find_child("OrderPlanningStatus", true, false)
+    var deadline = Time.get_ticks_msec() + timeout_msec
+    while planning.is_visible_in_tree() and Time.get_ticks_msec() < deadline:
+        await process_frame
+    return check(not planning.is_visible_in_tree(), "The activity moves must finish planning")
+
 func pointer(position, button):
     var event = InputEventMouseButton.new()
     event.position = position
@@ -103,7 +111,7 @@ func run():
     await settle()
     var focus_before = root.gui_get_focus_owner()
     pointer(Vector2(700, 430), MOUSE_BUTTON_RIGHT)
-    await settle()
+    if not await settle_move_burst(main, 15000): return
     if not check(button.text == "Activity (new)" and records.visible and records.item_count > 0
         and root.gui_get_focus_owner() == focus_before and pause.text == "Resume",
         "A disclosed command must mark Activity unread without changing focus or pacing"): return
@@ -120,7 +128,7 @@ func run():
 
     for index in range(40):
         pointer(Vector2(700 + index % 2 * 10, 430), MOUSE_BUTTON_RIGHT)
-        await settle()
+        if not await settle_move_burst(main, 15000): return
     if not check(button.text == "Activity (new)" and records.item_count == 32,
         "Later activity must rearm the indicator and stay within client retention"): return
 
@@ -128,7 +136,7 @@ func run():
     # next read, exercise a real cursor gap through the normal command path.
     for index in range(1040):
         pointer(Vector2(700 + index % 2 * 10, 430), MOUSE_BUTTON_RIGHT)
-    await settle()
+    if not await settle_move_burst(main, 120000): return
     var message = main.get_node(STATUS_CONTENT + "Activity")
     if not check(message.visible and message.text.contains("Earlier retained facts are unavailable")
         and records.item_count == 32, "A source gap must keep its warning alongside newer retained records"): return

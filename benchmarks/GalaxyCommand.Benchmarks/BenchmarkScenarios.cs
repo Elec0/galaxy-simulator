@@ -58,6 +58,7 @@ internal static class BenchmarkScenarioFactory
             BenchmarkPresets.FactsRetentionAndRead => new FactBenchmarkScenario(),
             BenchmarkPresets.ManeuverRepeatedReplanning =>
                 new ManeuverRepeatedReplanningBenchmarkScenario(),
+            BenchmarkPresets.ManeuverGroupMoveBurst => new ManeuverGroupMoveBurstBenchmarkScenario(),
             _ => throw new BenchmarkUsageException(
                 $"Unsupported benchmark base preset '{basePreset}'."),
         };

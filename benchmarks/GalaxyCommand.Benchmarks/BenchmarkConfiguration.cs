@@ -128,6 +128,7 @@ public static class BenchmarkPresets
     public const string NavigationConnectorVolume = "navigation.connector-volume";
     public const string FactsRetentionAndRead = "facts.retention-and-read";
     public const string ManeuverRepeatedReplanning = "maneuver.repeated-replanning";
+    public const string ManeuverGroupMoveBurst = "maneuver.group-move-burst";
 
     private static readonly ReadOnlyDictionary<string, BenchmarkPreset> ValuesById =
         CreateValues();
@@ -237,6 +238,19 @@ public static class BenchmarkPresets
                     (BenchmarkParameterNames.TravelDurationMilliseconds, 1_000),
                     (BenchmarkParameterNames.DestinationDistance, 1_000_000)),
                 "ba22a54fc44facaa", version: 3),
+            new(
+                ManeuverGroupMoveBurst,
+                true,
+                Parameters(
+                    (BenchmarkParameterNames.WarmupIterations, 2),
+                    (BenchmarkParameterNames.MeasuredIterations, 5),
+                    (BenchmarkParameterNames.Seed, 1),
+                    (BenchmarkParameterNames.SimulatedDurationMilliseconds, 2_000_000),
+                    (BenchmarkParameterNames.ShipCount, 64),
+                    (BenchmarkParameterNames.FactRetentionCapacity, 16_000),
+                    (BenchmarkParameterNames.TravelDurationMilliseconds, 1_000),
+                    (BenchmarkParameterNames.DestinationDistance, 25_000)),
+                "7b168de3b05602a8"),
         ];
         BenchmarkPreset reference = values.Single(value => value.Id == InteractionScopedProximity);
         BenchmarkPreset prepared = new(InteractionPreparedProximity, true, reference.Parameters, reference.ExpectedDigest);
@@ -734,6 +748,10 @@ public static class BenchmarkScenarioValidator
                 break;
             case BenchmarkPresets.ManeuverRepeatedReplanning:
                 ValidateRepeatedReplanning(scenario);
+                break;
+            case BenchmarkPresets.ManeuverGroupMoveBurst:
+                RequireRange(scenario, BenchmarkParameterNames.ShipCount, 2, 1_000_000);
+                ValidateMovementValues(scenario);
                 break;
             default:
                 throw new BenchmarkUsageException(

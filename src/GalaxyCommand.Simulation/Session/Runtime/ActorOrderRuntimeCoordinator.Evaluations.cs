@@ -12,11 +12,11 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         ShipActionIntent? Action = null,
         bool FlyThroughPrevious = false);
 
-    private sealed record MoveOrderEvaluation(
+    internal sealed record MoveOrderEvaluation(
         MoveOrderProposal? Proposal,
         CommandResult? Rejection);
 
-    private sealed record GroupMoveOrderEvaluation(
+    internal sealed record GroupMoveOrderEvaluation(
         IReadOnlyList<MoveOrderProposal>? Proposals,
         CommandResult? Rejection);
 

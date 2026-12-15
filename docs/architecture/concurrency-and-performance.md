@@ -86,6 +86,52 @@ A phase may require more than one evaluation wave when committed work creates
 new work for that same phase. The coordinator must drain those waves according
 to the documented same-time rules before advancing the phase.
 
+### Fleet order preparation
+
+[TASK-140](../task-list.md#task-140) holds simulation time while a fleet
+order burst is being planned. The application continues processing map and
+menu input using the last completed view. The simulation clock resumes from
+the held timestamp, with the user's selected speed and pause state retained.
+The clock excludes wall time spent preparing orders.
+
+A group move retains its all-or-nothing admission. The simulation owner
+captures the group's formation targets, navigation results, and the exact
+motion state before local route preparation. The route selector works from
+those captured inputs, including the timestamp and fractional motion state.
+The owner publishes the completed command in FIFO order and assigns order
+identities, events, and facts at that boundary. Work in progress stays private
+until commit. Save and leave requests that need a completed boundary wait
+while application updates continue.
+
+Measure both the longest uninterrupted application update and total burst
+planning time. The group-move baseline measures synchronous submission before
+preparation was split across frames.
+
+Godot bounds group preflight and kinematic capture across rendered frames.
+After preflight succeeds for the whole group, background workers solve batches
+of initial local routes from copied inputs. Connector emergence still plans
+its next leg from the live state at that timestamp. The owner polls for
+completion and commits all member orders together in canonical ship order.
+Abandoning the group skips unstarted
+solves and discards any results without admitting the command. The same solver
+is available through the serial preparation and synchronous reference paths.
+Verify that worker counts and batch sizes produce the same command results,
+motion, and facts as the reference.
+
+Independent fixed-position moves share a worker batch when each command affects
+a distinct ship. Godot takes a contiguous prefix of the captured input queue.
+A repeated ship, a dynamic destination, or another input ends that prefix. A
+move targeting an entity uses its own batch because an earlier move can put the
+target in connector transit. The owner admits each prepared move separately in
+capture order, with its own command sequence, result, and disclosure. An append
+to a just-replaced route captures the committed predecessor in the next batch.
+It can turn that predecessor into a fly-through without losing the final stop.
+
+The simulation timestamp holds across these batches. Map inspection reads the
+committed view. New input stays queued for the next boundary, and save requests
+wait for their earlier input to settle. See the
+[route-planning measurements](../validation/scale-and-benchmark-targets.md#fleet-order-burst-responsiveness).
+
 ## Ownership and partitioning
 
 ### Systems are ownership boundaries, not threads

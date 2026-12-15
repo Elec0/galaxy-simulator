@@ -98,6 +98,7 @@ public partial class Main : Node
 		_map.ConfigureGalaxyLayout(galaxyLayout, _contentNames);
 		GetNode<Button>("Interface/Header/Content/ViewControls/Galaxy").Visible = galaxyLayout is not null;
 		_status = GetNode<Label>("Interface/StatusPanel/Scroll/Margin/Content/Status");
+		ConfigureOrderPreparationStatus();
 		GetNode<ScrollContainer>("Interface/StatusPanel/Scroll").AccessibilityName = UiLocalization.Text("ui.access.session_status");
 		_pacingState = GetNode<Label>(
 			"Interface/StatusPanel/Scroll/Margin/Content/PacingControls/State");
@@ -136,27 +137,45 @@ public partial class Main : Node
 		SetProcess(true);
 	}
 
+	/// <summary>Pumps captured input while route planning holds the simulation timestamp.</summary>
 	public override void _Process(double delta)
 	{
-		AdvanceMapPointing((float)delta);
-		if (CompleteSessionBoundary(TimeSpan.FromSeconds(delta)))
-			TryAutosaveAtCompletedBoundary();
+		if (!_sessionMenuSuspendsTicks) AdvanceMapPointing((float)delta);
+		IReadOnlyList<BufferedApplicationInput>? saveInputs = TakeDeferredSaveInputs();
+		bool hold = _sessionMenuSuspendsTicks || _deferredSave is not null || _controllerDisconnectPending;
+		bool pause = _controllerDisconnectPending || _deferredSave is { Flow: SaveFlow.Leave or SaveFlow.Quit, Inputs.Count: 0 };
+		if (!CompleteSessionBoundary(hold ? TimeSpan.Zero : TimeSpan.FromSeconds(delta), pause, saveInputs)) return;
+		if (TryOpenDeferredSave()) return;
+		if (_sessionMenuSuspendsTicks)
+		{
+			SetProcess(false);
+			return;
+		}
+		if (!_controllerDisconnectPending) TryAutosaveAtCompletedBoundary();
 	}
 
-	/// <summary>Commits queued input and advances to a healthy timestamp before presentation or saving.</summary>
-	private bool CompleteSessionBoundary(TimeSpan? elapsed = null, bool pauseForLeave = false)
+	/// <summary>Finishes the captured wave before advancing, publishing presentation, or allowing a save.</summary>
+	private bool CompleteSessionBoundary(TimeSpan? elapsed = null, bool pauseForLeave = false,
+		IReadOnlyList<BufferedApplicationInput>? providedInputs = null)
 	{
 		try
 		{
 			if (_session.IsHealthy)
 			{
-				// Manual pacing input at this checkpoint overrides automatic event responses.
-				ApplyPendingEventPacing();
-				SynchronizeManualFlightBoundary();
-				DrainBufferedInput();
+				bool heldAcrossFrames = _boundaryInputs is not null;
+				if (!heldAcrossFrames)
+				{
+					// Manual pacing input in the new wave overrides automatic event responses.
+					ApplyPendingEventPacing();
+					SynchronizeManualFlightBoundary();
+					_boundaryInputs = providedInputs ?? _input.Drain();
+				}
+				if (!DrainBufferedInput(elapsed.HasValue)) return false;
+				FinishInputBoundary();
 				if (pauseForLeave) _pacing.Pause();
 				SynchronizeManualFlightBoundary();
-				SimulationTime target = elapsed is { } step
+				// Render time spent preparing commands does not move their authoritative timestamp.
+				SimulationTime target = !heldAcrossFrames && elapsed is { } step
 					? _pacing.Advance(_session.CurrentTime, step) : _session.CurrentTime;
 				_session.AdvanceTo(target);
 				if (_session.IsHealthy)
@@ -263,32 +282,30 @@ public partial class Main : Node
 		return MapSelectionCommandFactory.CreateCancel(_map.SelectedShipIds, shipId, current);
 	}
 
-	/// <summary>
-	/// Applies every captured local pacing action and admits every captured
-	/// gameplay command at the completed boundary before advancement resumes.
-	/// </summary>
-	private void DrainBufferedInput()
+	/// <summary>Admits the frozen FIFO in order with one route preparation pump per frame.</summary>
+	private bool DrainBufferedInput(bool canPlanRoute)
 	{
-		foreach (BufferedApplicationInput buffered in _input.Drain())
+		while (true)
 		{
+			if (_groupMovePreparation is not null || _movePreparation is not null)
+			{
+				if (!canPlanRoute) return false;
+				canPlanRoute = false;
+				if (!TryCompleteRoutePreparation()) return false;
+			}
+			if (_boundaryInputIndex == _boundaryInputs!.Count) return true;
+			BufferedApplicationInput buffered = _boundaryInputs[_boundaryInputIndex++];
 			switch (buffered)
 			{
+				case BufferedApplicationInput.Gameplay { Command: MoveShipGroupCommand group } gameplay:
+					_groupMovePreparation = _session.BeginGroupMovePreparation(gameplay.Source, group, RoutePlanning);
+					_orderPlanningStatus.Show();
+					break;
+				case BufferedApplicationInput.Gameplay { Command: MoveShipCommand move } gameplay:
+					BeginIndependentMoves(gameplay.Source, move);
+					break;
 				case BufferedApplicationInput.Gameplay gameplay:
-					GameplayCommandRecord record = _session.SubmitCommand(
-						gameplay.Source,
-						gameplay.Command);
-					_commandStatus = CommandOutcomeMessage(
-						record.Result.Status, record.Envelope.Command.Kind, record.Result.RejectionCode);
-					if (gameplay.Command is MoveShipCommand or MoveShipGroupCommand
-						or CancelShipOrderCommand or CancelShipGroupCommand)
-						AnnounceMap(UiLocalization.Text(record.Result.Status == CommandResultStatus.Accepted
-							? "ui.map.order_accepted" : "ui.map.order_rejected"));
-					HandleDialogueCommandResult(record);
-					if (gameplay.Command is CollectCargoObjectCommand or CollectCargoFieldCommand or CancelShipOrderCommand or CancelShipGroupCommand)
-						_cargoResultText = record.Result.Status == CommandResultStatus.Accepted
-							? UiLocalization.Text("ui.cargo.accepted")
-							: UiLocalization.Text("ui.cargo.rejected", ("code", record.Result.RejectionCode?.Value ?? ""));
-					SynchronizeManualFlightBoundary();
+					PublishGameplayResult(_session.SubmitCommand(gameplay.Source, gameplay.Command));
 					break;
 				case BufferedApplicationInput.Pacing pacing:
 					pacing.Action.Apply(_pacing);
@@ -306,6 +323,21 @@ public partial class Main : Node
 						$"Unsupported application input {buffered.GetType().Name}.");
 			}
 		}
+	}
+
+	/// <summary>Publishes the same feedback for synchronous commands and committed prepared orders.</summary>
+	private void PublishGameplayResult(GameplayCommandRecord record)
+	{
+		_commandStatus = CommandOutcomeMessage(record.Result.Status, record.Envelope.Command.Kind, record.Result.RejectionCode);
+		if (record.Envelope.Command is MoveShipCommand or MoveShipGroupCommand or CancelShipOrderCommand or CancelShipGroupCommand)
+			AnnounceMap(UiLocalization.Text(record.Result.Status == CommandResultStatus.Accepted
+				? "ui.map.order_accepted" : "ui.map.order_rejected"));
+		HandleDialogueCommandResult(record);
+		if (record.Envelope.Command is CollectCargoObjectCommand or CollectCargoFieldCommand or CancelShipOrderCommand or CancelShipGroupCommand)
+			_cargoResultText = record.Result.Status == CommandResultStatus.Accepted
+				? UiLocalization.Text("ui.cargo.accepted")
+				: UiLocalization.Text("ui.cargo.rejected", ("code", record.Result.RejectionCode?.Value ?? ""));
+		SynchronizeManualFlightBoundary();
 	}
 
 	/// <summary>
@@ -386,7 +418,7 @@ public partial class Main : Node
 		RefreshActivity();
 	}
 
-	/// <summary>Captures one observer-scoped refresh for the map, native header, inspector, and fact feed.</summary>
+	/// <summary>Reads the committed view for map and inspector updates, including during group preparation.</summary>
 	private void RefreshPresentation()
 	{
 		RefreshPacingControls();

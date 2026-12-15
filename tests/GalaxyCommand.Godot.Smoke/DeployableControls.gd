@@ -35,6 +35,14 @@ func settle():
     for _frame in range(3):
         await process_frame
 
+func settle_route_planning():
+    await settle()
+    var planning := main.find_child("OrderPlanningStatus", true, false) as Control
+    var deadline := Time.get_ticks_msec() + 15000
+    while planning.is_visible_in_tree() and Time.get_ticks_msec() < deadline:
+        await process_frame
+    check(not planning.is_visible_in_tree(), "The route must finish planning")
+
 func press_key(code: Key, character := 0):
     var event := InputEventKey.new()
     event.keycode = code
@@ -54,7 +62,7 @@ func press_joy(button: JoyButton):
     event = event.duplicate()
     event.pressed = false
     root.push_input(event)
-    await settle()
+    await settle_route_planning()
 
 func hold_axis(axis: JoyAxis, value: float):
     var event := InputEventJoypadMotion.new()
@@ -77,7 +85,7 @@ func click_map(position: Vector2, button: MouseButton):
     event = event.duplicate()
     event.pressed = false
     root.push_input(event, true)
-    await settle()
+    await settle_route_planning()
 
 func activate(control: Button):
     control.grab_focus()

@@ -86,6 +86,7 @@ public partial class Main
         leave = AddSaveButton(content, "Leave", "ui.input.leave", () =>
         {
             HideSurface(_crossSessionMenu);
+            _sessionMenuSuspendsTicks = false;
             SetProcess(true);
             BeginSaveFlow(SaveFlow.Leave, leave, () => ReopenSessionMenu(leave));
         });
@@ -93,19 +94,21 @@ public partial class Main
             BindLocalCancel(_crossSessionMenu, control, CloseSessionMenu);
     }
 
-    /// <summary>Opens the same completed-boundary menu from the header, Escape, or Xbox Menu.</summary>
+    /// <summary>Opens the local menu immediately while an outstanding command wave finishes behind it.</summary>
     private void ShowSessionMenu(Control? opener = null)
     {
         if (_session is null || !IsProcessing() || CrossSurfaceModalVisible()) return;
         _crossMenuOpener = opener ?? GetViewport().GuiGetFocusOwner();
-        if (!CompleteSessionBoundary()) return;
-        _manualFlightClearRequested = true;
+        if (_deferredSave is null && !CompleteSessionBoundary() && _boundaryInputs is null) return;
+        RequestManualFlightKeyClear();
         ReopenSessionMenu(_resumeMenuButton);
     }
 
+    /// <summary>Suspends ordinary ticks while a menu owns focus and continues any captured command wave.</summary>
     private void ReopenSessionMenu(Control focus)
     {
-        SetProcess(false);
+        _sessionMenuSuspendsTicks = true;
+        SetProcess(_boundaryInputs is not null || _deferredSave is { Inputs.Count: > 0 });
         _crossSessionMenu.PopupCenteredClamped(new Vector2I(440, 235));
         focus.GrabFocus();
     }
@@ -113,6 +116,7 @@ public partial class Main
     private void CloseSessionMenu()
     {
         HideSurface(_crossSessionMenu);
+        _sessionMenuSuspendsTicks = false;
         SetProcess(true);
         RestoreSurfaceFocus(_crossMenuOpener);
     }
@@ -296,17 +300,18 @@ public partial class Main
         if (connected || _activeController != device || _session is null) return;
         _activeController = null;
         EndMapPointing();
-        bool healthy = IsProcessing() ? CompleteSessionBoundary(pauseForLeave: true) : _session.IsHealthy;
-        if (!healthy) return;
+        bool healthy = _deferredSave is null && (IsProcessing() ? CompleteSessionBoundary(pauseForLeave: true) : _session.IsHealthy);
+        if (!healthy && _boundaryInputs is null && _deferredSave is null) return;
 
-        _pacing.Pause();
+        if (healthy) _pacing.Pause();
         _controllerDisconnectPending = true;
     }
 
     /// <summary>Shows the recovery choice once an existing exclusive modal has returned control.</summary>
     private void ShowPendingControllerPrompt()
     {
-        if (!_controllerDisconnectPending || CrossSurfaceModalVisible()) return;
+        if (!_controllerDisconnectPending || _boundaryInputs is not null || _deferredSave is not null
+            || CrossSurfaceModalVisible() || IsProcessing() && _input.Count > 0) return;
         _controllerDisconnectPending = false;
         _controllerPromptOpener = GetViewport().GuiGetFocusOwner();
         SetProcess(false);

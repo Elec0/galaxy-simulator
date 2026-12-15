@@ -131,6 +131,7 @@ public partial class Main
 	/// <summary>Clears failed gameplay through scene replacement and carries only the local Home notice forward.</summary>
 	private void RetireUnhealthySession()
 	{
+		DiscardInputBoundary();
 		SetProcess(false);
 		SceneTree tree = GetTree();
 		tree.SetMeta(SessionStoppedMetadata, true);

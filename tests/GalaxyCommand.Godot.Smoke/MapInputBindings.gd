@@ -25,6 +25,12 @@ func click(position, button, shift = false):
     root.push_input(event, true)
     await process_frame
     await process_frame
+    if button == MOUSE_BUTTON_RIGHT:
+        var planning = main.find_child("OrderPlanningStatus", true, false)
+        var deadline = Time.get_ticks_msec() + 15000
+        while planning.is_visible_in_tree() and Time.get_ticks_msec() < deadline:
+            await process_frame
+        check(not planning.is_visible_in_tree(), "The clicked move must finish planning")
 
 func _run():
     TranslationServer.set_locale("en")
@@ -78,7 +84,7 @@ func _run():
     await click(Vector2(670, 290), MOUSE_BUTTON_LEFT, true)
     if not check(inspector.text.contains("S2"), "Shift-left-click must focus the second selected ship"): return
     await click(Vector2(700, 430), MOUSE_BUTTON_RIGHT)
-    if not check(status.text.contains("ship.move-group accepted"), "Right-click must move the captured multi-selection"): return
+    if not check(status.text.contains("ship.move-group accepted"), "Right-click must commit the captured multi-selection: " + status.text): return
     if not check(cancel.text == "Cancel selected orders", "Existing cancel button must describe selected-group scope"): return
     cancel.emit_signal("pressed")
     await process_frame

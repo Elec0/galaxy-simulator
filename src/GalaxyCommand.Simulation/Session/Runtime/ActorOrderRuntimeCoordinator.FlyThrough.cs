@@ -2,17 +2,35 @@ namespace GalaxyCommand.Simulation;
 
 internal sealed partial class ActorOrderRuntimeCoordinator
 {
-    private sealed record PreparedLinkedRoute(ExecutableBoundedTerminalManeuverPlan Plan,
+    internal sealed record PreparedLinkedRoute(ExecutableBoundedTerminalManeuverPlan Plan,
         IReadOnlyList<int> WaypointIndices, IReadOnlyList<ShipOrderId> Successors);
+
+    /// <summary>Copies motion inputs and successor identities so a worker can solve without reading live orders.</summary>
+    private sealed record LinkedRouteRequest(LocalRouteRequest Route, ShipOrderId[] Successors)
+    {
+        /// <summary>Solves the captured route. A null result means the captured extension cannot fly through its waypoints.</summary>
+        internal PreparedLinkedRoute? Solve()
+        {
+            PreparedLocalRoute selected = Route.Solve();
+            return selected.Plan is { } plan ? new PreparedLinkedRoute(plan, selected.WaypointIndices, Successors) : null;
+        }
+    }
 
     /// <summary>Proves an active extension before allocating an order or interrupting the current maneuver.</summary>
     private bool TryPrepareLinkedAppend(MoveOrderProposal proposal, out PreparedLinkedRoute? extension)
     {
-        extension = null;
+        LinkedRouteRequest? request = CaptureLinkedAppend(proposal);
+        extension = request?.Solve();
+        return request is null || extension is not null;
+    }
+
+    /// <summary>Captures an eligible fly-through append from its committed predecessor, if it extends the active route.</summary>
+    private LinkedRouteRequest? CaptureLinkedAppend(MoveOrderProposal proposal)
+    {
         if (_orders.GetActive(proposal.ShipId) is not { Plan: { } plan } active
             || _movement.GetState(proposal.ShipId) is not ShipSpatialState.AnalyticManeuver moving
             || active.MotionId != moving.Maneuver.MotionId)
-            return true;
+            return null;
 
         var appended = new ShipOrder(default, proposal.Source, proposal.Destination, proposal.RequestedHeading)
         {
@@ -20,13 +38,13 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         };
         TravelLeg[] remaining = plan.Legs.Skip(active.NextLegIndex).ToArray();
         ShipOrder[] successors = FindLinkedSuccessors(proposal.ShipId, active, remaining, appended);
-        if (successors.Length == 0 || successors[^1] != appended) return true;
+        if (successors.Length == 0 || successors[^1] != appended) return null;
 
         ShipKinematicState current = moving.Maneuver.Plan.StateAt(CurrentTime);
         PreciseManeuverRemainder remainder = moving.Maneuver.Plan.RadialSampleAt(CurrentTime)?.EvaluatePrecise(CurrentTime).Remainder ?? default;
         bool dropCruise = moving.Maneuver.CurrentPhase?.Kind is ManeuverPhaseKind.CruiseTravel or ManeuverPhaseKind.CruiseDropoutBrake;
-        return TryPrepareLinkedRoute(current, remainder, remaining, successors, ResolveManeuverCapability(proposal.ShipId),
-            dropCruise, out extension);
+        return CaptureLinkedRoute(CurrentTime, current, remainder, remaining, successors,
+            ResolveManeuverCapability(proposal.ShipId), dropCruise);
     }
 
     /// <summary>Finds the FIFO prefix that can fly through compatible positions before a required stop.</summary>
@@ -59,17 +77,23 @@ internal sealed partial class ActorOrderRuntimeCoordinator
     }
 
     /// <summary>Plans a single physical trajectory while retaining each crossed order's identity.</summary>
-    private bool TryPrepareLinkedRoute(ShipKinematicState start, PreciseManeuverRemainder remainder,
+    private static bool TryPrepareLinkedRoute(SimulationTime at, ShipKinematicState start, PreciseManeuverRemainder remainder,
         TravelLeg[] remaining, ShipOrder[] linked, EffectiveShipManeuverCapability capability, bool dropCruise,
         out PreparedLinkedRoute? route)
     {
-        route = null;
+        route = CaptureLinkedRoute(at, start, remainder, remaining, linked, capability, dropCruise).Solve();
+        return route is not null;
+    }
+
+    /// <summary>Copies consecutive local destinations and their order IDs before physical planning begins.</summary>
+    private static LinkedRouteRequest CaptureLinkedRoute(SimulationTime at, ShipKinematicState start,
+        PreciseManeuverRemainder remainder, TravelLeg[] remaining, ShipOrder[] linked,
+        EffectiveShipManeuverCapability capability, bool dropCruise)
+    {
         var destinations = remaining.Cast<TravelLeg.Local>().Select(leg => leg.Destination)
             .Concat(linked.Select(order => ((NavigationDestination.Position)order.Destination).Value)).ToArray();
-        if (!TrySelectRadialRoute(start, remainder, destinations, linked[^1].RequestedHeading, capability, dropCruise,
-            out ExecutableBoundedTerminalManeuverPlan? motion, out IReadOnlyList<int> waypointIndices)) return false;
-        route = new PreparedLinkedRoute(motion!, waypointIndices, linked.Select(order => order.Id).ToArray());
-        return true;
+        var route = new LocalRouteRequest(at, start, remainder, destinations, linked[^1].RequestedHeading, capability, dropCruise);
+        return new LinkedRouteRequest(route, linked.Select(order => order.Id).ToArray());
     }
 
     /// <summary>Transfers the physical binding to the next order at an intermediate destination.</summary>

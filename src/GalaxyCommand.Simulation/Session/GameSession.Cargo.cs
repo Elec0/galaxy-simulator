@@ -5,7 +5,7 @@ public sealed partial class GameSession
     /// <summary>Internal causal-domain handoff; player collection and voluntary ejection use their own command boundaries.</summary>
     internal CargoDispositionCommitResult CommitCargoDisposition(CargoDispositionRequest request)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         ArgumentNullException.ThrowIfNull(request);
         if (request.Key?.Trigger is CargoDispositionTrigger.Command command)
         {

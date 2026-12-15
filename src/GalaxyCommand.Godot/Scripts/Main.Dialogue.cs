@@ -121,6 +121,7 @@ public partial class Main
         DisconnectCrossSurfaceInput();
         _dialoguePresentation?.Close();
         if (_dialoguePanel is not null) GetViewport().SizeChanged -= LayoutDialoguePanel;
+        DiscardInputBoundary();
         _session?.Dispose();
     }
 
@@ -133,10 +134,11 @@ public partial class Main
             return;
         }
 
-        if (what == NotificationApplicationFocusOut) _manualFlightClearRequested = true;
+        if (what == NotificationApplicationFocusOut) RequestManualFlightKeyClear();
 
         if (what != NotificationTranslationChanged || _dialoguePanel is null || _session is null) return;
         LocalizeSessionHeader();
+        _orderPlanningStatus.Text = UiLocalization.Text("ui.session.order_planning");
         LocalizeMapOverlays();
         LocalizeDeployableControls();
         if (_presentation is not null) RefreshManualFlightPanel();

@@ -40,14 +40,6 @@ No task is currently queued.
 
 ## Future parking lot
 
-<a id="task-140"></a>
-
-- [ ] **TASK-140: Keep the session responsive during fleet order bursts**
-  - Evaluate how to bound synchronous planning latency when many orders arrive
-    at one simulation boundary. Preserve exact motion, admission order, and
-    deterministic commit across work layouts.
-  - Build on [TASK-139](#task-139) and its [fleet measurements](validation/thrust-and-drag-prototype.md#fleet-planning-cost).
-
 <a id="task-135"></a>
 
 - [ ] **TASK-135: Verify OR-Tools allocation on desktop targets**
@@ -744,6 +736,19 @@ the project-level **Near-term work** section above.
 
 ## Completed foundations
 
+<a id="task-140"></a>
+
+- [x] **TASK-140: Keep the session responsive during fleet order bursts**
+  - Held simulation time during route preparation while keeping map and menu
+    input available. Save and leave wait for completed command boundaries.
+  - Moved local route solves for group and independent moves to background
+    worker batches. The simulation owner publishes group results atomically and
+    admits individual moves in capture order. An append reads the committed
+    route after a replacement on the same ship.
+  - Retained serial reference paths and compared command results, motion, and
+    facts across worker counts. Built on [TASK-139](#task-139).
+  - [Responsiveness contract](architecture/concurrency-and-performance.md#fleet-order-preparation) · [Fleet-order measurements](validation/scale-and-benchmark-targets.md#fleet-order-burst-responsiveness)
+
 <a id="task-139"></a>
 
 - [x] **TASK-139: Reconcile active braking with passive drag**
@@ -753,7 +758,7 @@ the project-level **Near-term work** section above.
   - Added map fly-through routes, tuned local corner approaches, and measured
     travel bands and fleet planning cost. Reduced trial allocations and
     derived sweep geometry and checkpoint rates from stored motion samples.
-  - [TASK-140](#task-140) covers remaining planning latency for fleet bursts.
+  - [TASK-140](#task-140) moved fleet burst planning to route workers.
   - [Thrust and drag design](architecture/ship-maneuver-kinematics.md#proposed-thrust-and-drag-model) · [Playtest and fleet measurements](validation/thrust-and-drag-prototype.md)
 
 <a id="task-137"></a>

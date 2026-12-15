@@ -1042,6 +1042,9 @@ msgstr "Select a ship"
 msgid "ui.session.group_move_queued"
 msgstr "Group move order queued"
 
+msgid "ui.session.order_planning"
+msgstr "Planning ship orders. Simulation time is held."
+
 msgid "ui.session.move_queued"
 msgstr "Move order queued"
 

@@ -142,6 +142,7 @@ future behavior.
 | `interaction.session-serial`, `interaction.session-batched` | Advancing analytic sessions with durable interests, replacements, updates, cancellations, and serial effects | Complete-session worker scaling, stale rejection, ordered contact digest, and allocation | Available with shared version 2 canonical digest and [controlled measurements](interaction-session-measurements.md) |
 | `interaction.stationary-session-serial`, `interaction.stationary-session-batched` | The advancing-session workload using fixed target positions through TASK-095's shared extension | Stationary-interest timing, invalidation, serial/batched contact equivalence, and allocation | Available with [characterization measurements](interaction-session-measurements.md#task-095-fixed-position-extension); no pinned expected-digest baseline |
 | `maneuver.repeated-replanning` | One ship alternates long-route goals after bounded time advances | Exact materialization, schedule invalidation, forced dropout, replacement facts | Available with a benchmark fixture |
+| `maneuver.group-move-burst` | One fleet move activates multiple stock ships on independent formation routes | Atomic command admission, synchronous submission time, exact final stops | TASK-140 group-order baseline |
 | `spatial.several-crowded` | Several systems with concentrated activity | Cross-owner batching without assuming one thread per system | Available with a benchmark fixture |
 | `navigation.connector-volume` | Repeated deterministic multi-system plans and transits across a 1,000,000-millisecond window | Planner, analytic connector approaches, topology reads, and agenda volume | Available with a benchmark fixture |
 | `facts.retention-and-read` | Sustained fact production with current and lagging cursors | Bounded storage, allocation, cursor gaps | Available with a benchmark fixture |
@@ -531,6 +532,136 @@ dotnet run -c Release --project benchmarks/GalaxyCommand.Benchmarks -- \
   --preset navigation.connector-volume --preset station.many-quiet-sites \
   --preset station.one-crowded --preset station.partial-deliveries
 ```
+
+## Fleet order burst responsiveness
+
+[TASK-140](../task-list.md#task-140) measures the time a fleet order occupies a
+single application update. In the synchronous baseline, Godot drained the
+ordered input queue before advancing or presenting the session. Submitting a
+group move ran every member route in one update, and submitting a burst of
+independent moves ran every command in that update. Opening the session menu
+could also trigger the drain.
+
+In the TASK-139 mixed Release workload, 960 independent move commands took
+8.03 seconds to submit at one simulation timestamp, with a 17.31 ms p95 per
+command. A separate stock-ship probe sent one real group move to an off-axis
+destination about 25 km away. It took 0.81 to 0.84 seconds for 64 ships and
+3.15 to 3.24 seconds for 240 ships. The 240-ship group and individually issued
+formation destinations settled at the same positions. These are synchronous
+submission measurements, without rendering or active interaction domains.
+The default 64-ship preset measures synchronous submission in the
+`groupMoveSubmission` domain. It used about 0.82 seconds and allocated about
+75 MiB per group submission in a warmed Release run.
+
+A limit between commands cannot split the group submission. Measure the
+longest uninterrupted application update separately from the total time to
+finish the burst. Verify the command result, route samples and facts, the
+all-or-nothing group admission, and save/leave behavior when work is pending.
+
+Run the group baseline from the repository root.
+
+```sh
+dotnet run -c Release --project benchmarks/GalaxyCommand.Benchmarks -- \
+  --suite full --preset maneuver.group-move-burst
+```
+
+In a Release comparison of staged and synchronous group moves, the 64-ship
+case split about 0.84 seconds of synchronous work into preparation calls with
+a p95 near 15 ms and an atomic commit below 1 ms. The 240-ship case had a
+preparation p95 of about 19 to 22 ms and a commit of 1 to 4 ms. A single
+preparation call reached 135 ms in one run. Each comparison matched sampled
+motion and the complete fact stream. These measurements isolate session
+calls and do not include Godot presentation. The native smoke covers held
+time, responsive map and menus, atomic visibility, and deferred save and
+leave dialogs.
+
+The independent-move regression uses the same eight-ship Godot preview. It
+queues one replacement and eight appends in a single frame. The prior path
+accepted all nine before the next rendered frame and advanced the simulation
+clock. With one planning step per frame, the clock stays held across the
+burst. The map can inspect the committed prefix, the menu can open during
+the hold, and the replacement followed by its append preserves the waypoint.
+Run both native cases from the repository root after building the Godot project.
+
+```sh
+dotnet build src/GalaxyCommand.Godot
+python3 tests/GalaxyCommand.Godot.Smoke/RunOrderPlanningSmoke.py
+```
+
+### Group route workers
+
+The Release session probe submits one off-axis formation move about 25 km
+away for 64 or 240 stock ships. It compares owner-thread preparation with
+background solves at several worker counts. The background path uses up to
+eight preflight or capture operations per owner call and four solves per
+worker batch. Serial preparation uses one operation per owner call. Every
+comparison checks the admitted command, ship motion at seven simulation
+timestamps, and the full fact stream against direct submission.
+
+At 64 ships, median completion time was 2.39 s on the owner thread, 2.33 s
+with one background worker, 0.74 s with four, and 0.69 s with ten. The
+longest owner preparation call dropped from 77 ms to 0.15 ms or less in the
+background runs. One 240-ship comparison took 10.16 s on
+the owner thread, 9.78 s with one background worker, 2.88 s with four, and
+2.54 s with ten. The longest owner preparation call fell from 99 ms to
+under 0.3 ms across the three background modes. Commit on the owner took
+2.5 to 5.0 ms. Ten workers used about 9.2 seconds of process CPU in 2.54
+seconds of wall time. The measurements exclude Godot rendering and the waits
+between rendered frames before capture and commit. They cover local motion
+planning without cross-system navigation.
+
+### Independent move workers
+
+A Release session probe queued one replacement per ship, then a fly-through
+append per ship in reverse ship order at the same simulation timestamp. The
+append batch captured after the replacement batch committed. The probe checked
+the command sequence and results, seven motion samples, the full fact stream,
+and a fly-through waypoint on the replacement for every ship.
+
+For 24 ships and 48 commands, the median completion time over two repetitions
+was 1.33 s with direct submissions, 1.20 s with one background worker, 0.58 s
+with four, and 0.45 s with ten. The longest direct submission took 96 ms of
+wall time. In background runs, the longest owner preparation call was under
+0.20 ms and the longest ordered commit per batch was 1.30 ms. These measurements
+cover session work and exclude Godot rendering and frame scheduling.
+
+In one 64-ship comparison (128 commands), time fell from 4.95 s for direct
+submission to 1.32 s with ten workers. Across that comparison's background
+modes, the longest owner preparation call was 0.29 ms and the longest ordered
+commit per batch was 1.93 ms.
+
+### Individual route solves
+
+A warmed .NET 10 arm64 Release probe called the production radial stop and
+waypoint planners directly with six warmup passes and 30 measured calls per
+fixture. It checked the final position and full stop after each call. The
+stock ship uses the 10 t, 10 m/s², 300 m/s setup. The loaded fixture uses the
+same engine and drag curve at 40 t. Off-axis departures start at a 45-degree
+heading. The reversal begins at 270 m/s with the target behind the ship, and
+the waypoint cases start from rest with legs about 25 km long.
+
+| Route | Median owner-thread CPU | p95 owner-thread CPU |
+| --- | ---: | ---: |
+| Stock 25 km off-axis | 30 ms | 36 ms |
+| Stock 25 km reversal | 48 ms | 56 ms |
+| Loaded 25 km off-axis | 79 ms | 94 ms |
+| Stock 1,000 km off-axis | 14 ms | 18 ms |
+| Right-angle fly-through | 43 ms | 52 ms |
+| Fly-through reversal | 90 ms | 100 ms |
+| Three right-angle corners | 88 ms | 99 ms |
+
+The CPU time covers one solve and excludes time descheduled by the host. An
+individual solve can still occupy several frames' worth of CPU time at 60
+FPS, even when the client budgets one per update. Wall time varied under host
+load, so these figures do not explain the earlier 135 ms wall-time outlier.
+
+The longest work came from searching acceleration, braking, and dropout
+timing near transitions. A counting run recorded about 27,000 trial braking
+and dropout samples for the stock 25 km off-axis route, 79,000 at 40 t, and
+108,000 for a fly-through reversal. The 1,000 km stock route took about 8,500
+trial samples because the planner can cover much of it at steady speed. Route
+length alone is a poor predictor of planning cost. The counts include trials
+the planner discards.
 
 ## Station runtime workload
 

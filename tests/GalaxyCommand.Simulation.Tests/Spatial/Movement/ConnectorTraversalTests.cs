@@ -87,6 +87,36 @@ public sealed class ConnectorTraversalTests
                 .Select(envelope => envelope.Fact.GetType()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StagedGroupReplacementWaitsForConnectorEmergenceBeforeStartingLocalManeuver(bool background)
+    {
+        using GameSession staged = CreateSession();
+        using GameSession direct = CreateSession();
+        foreach (GameSession session in new[] { staged, direct })
+        {
+            Submit(session, MoveTo(Destination(0), OrderPlacement.ReplaceAll));
+            GameSessionTestFixture.AdvanceCurrentMovement(session, Ship);
+            Assert.NotNull(Assert.Single(session.CaptureSnapshot().Ships).Transit);
+        }
+
+        var replacement = new MoveShipGroupCommand([Ship], Position(DestinationSystem, 250));
+        RoutePlanningExecution? execution = background ? new RoutePlanningExecution(2, 1) : null;
+        using GroupMovePreparation preparation = staged.BeginGroupMovePreparation(Player, replacement, execution);
+        Assert.False(preparation.Advance(1));
+        Assert.True(SpinWait.SpinUntil(() => preparation.Advance(1), TimeSpan.FromSeconds(15)));
+        Assert.Single(staged.CommandRecords);
+        Assert.Equal(direct.SubmitCommand(Player, replacement), preparation.Commit());
+        Assert.NotNull(Assert.Single(staged.CaptureSnapshot().Ships).Transit);
+
+        GameSessionTestFixture.AdvanceUntilOrderTerminal(staged, Ship);
+        GameSessionTestFixture.AdvanceUntilOrderTerminal(direct, Ship);
+        Assert.Equal(Position(DestinationSystem, 250), Assert.Single(staged.CaptureSnapshot().Ships).Position);
+        Assert.Equal(direct.EventRecords, staged.EventRecords);
+        Assert.Equal(direct.ReadFactsAfter(null, 64).Facts, staged.ReadFactsAfter(null, 64).Facts);
+    }
+
     [Fact]
     public void CheckpointDuringAnalyticConnectorApproachPreservesContinuation()
     {

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GalaxyCommand.Benchmarks;
 
 namespace GalaxyCommand.Benchmarks.Tests;
@@ -277,5 +278,26 @@ public sealed class BenchmarkConfigurationTests
             output.ToString(),
             StringComparison.Ordinal);
         Assert.DoesNotContain("benchmark_failure", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GroupMoveBurstMeasuresOneSubmissionAndVerifiesItsMembersSettle()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        int exitCode = BenchmarkApplication.Run(
+            ["--suite", "full", "--preset", "maneuver.group-move-burst",
+             "--set", "warmupIterations=0", "--set", "measuredIterations=2", "--set", "shipCount=4"],
+            output, error);
+
+        Assert.True(exitCode == 0, error.ToString());
+        using JsonDocument report = JsonDocument.Parse(output.ToString());
+        JsonElement scenario = Assert.Single(report.RootElement.GetProperty("Scenarios").EnumerateArray());
+        JsonElement counts = scenario.GetProperty("Counts");
+        Assert.Equal(1, counts.GetProperty("commands").GetInt32());
+        Assert.Equal(4, counts.GetProperty("groupMembersActivated").GetInt32());
+        Assert.Equal(4, counts.GetProperty("groupMembersSettled").GetInt32());
+        Assert.True(scenario.GetProperty("DomainMeasurements").TryGetProperty("groupMoveSubmission", out _));
     }
 }

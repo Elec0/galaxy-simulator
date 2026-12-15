@@ -8,7 +8,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         ICollection<ShipOrderTransition> transitions,
         List<GameFactProposal> factProposals,
         PreciseManeuverRemainder remainder = default,
-        bool dropCruise = false)
+        bool dropCruise = false,
+        PreparedLocalRoute? preparedRoute = null)
     {
         ArgumentNullException.ThrowIfNull(transitions);
         ArgumentNullException.ThrowIfNull(factProposals);
@@ -88,8 +89,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                             $"Ship {shipId} has no system-local kinematic state.");
                     EffectiveShipManeuverCapability capability =
                         ResolveManeuverCapability(shipId);
-                    if (!TrySelectRadialRoute(start, remainder, [current], active.RequestedHeading, capability, dropCruise,
-                        out ExecutableBoundedTerminalManeuverPlan? terminalPlan, out _))
+                    PreparedLocalRoute selected = preparedRoute ?? SelectLocalRoute(CurrentTime, start, remainder, [current],
+                        active.RequestedHeading, capability, dropCruise);
+                    if (selected.Plan is not { } terminalPlan)
                     {
                         _orders.FailActive(shipId, active.Id, transitions);
                         continue;
@@ -132,29 +134,10 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                         TravelLeg[] remaining = route.Legs
                             .Skip(active.NextLegIndex)
                             .ToArray();
-                        TravelLeg.Local[] remainingLocal = remaining
-                            .OfType<TravelLeg.Local>()
-                            .ToArray();
-                        bool hasMultipleLocalLegs = remaining.Length > 1
-                            && remainingLocal.Length == remaining.Length;
-                        ShipHeading? terminalHeading = hasMultipleLocalLegs
-                            || remaining.Length == 1
-                                ? active.RequestedHeading
-                                : null;
-                        // A connector boundary requires an exact terminal local
-                        // state at its source endpoint. Plan that approach as an
-                        // ordinary maneuver instead of treating the complete
-                        // cross-system route as one local fly-through path.
-                        SystemPosition terminalDestination = hasMultipleLocalLegs
-                            ? remainingLocal[^1].Destination
-                            : local.Destination;
-                        SystemPosition[] destinations = hasMultipleLocalLegs
-                            ? remainingLocal.Select(static leg => leg.Destination).ToArray()
-                            : [terminalDestination];
                         ShipOrder[] linked = FindLinkedSuccessors(shipId, active, remaining);
                         if (linked.Length > 0)
                         {
-                            if (TryPrepareLinkedRoute(start, remainder, remaining, linked, capability,
+                            if (TryPrepareLinkedRoute(CurrentTime, start, remainder, remaining, linked, capability,
                                 dropCruise, out PreparedLinkedRoute? joined))
                             {
                                 StartTerminalManeuver(shipId, active, joined!.Plan, joined.WaypointIndices, factProposals, joined.Successors);
@@ -163,8 +146,9 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                             _orders.FailActive(shipId, active.Id, transitions);
                             continue;
                         }
-                        if (!TrySelectRadialRoute(start, remainder, destinations, terminalHeading, capability, dropCruise, out var plan,
-                                out IReadOnlyList<int> waypointPhaseIndices))
+                        PreparedLocalRoute selected = preparedRoute ?? SelectLocalLegRoute(CurrentTime, start, remainder,
+                            remaining, local, active.RequestedHeading, capability, dropCruise);
+                        if (selected.Plan is not { } plan)
                         {
                             _orders.FailActive(shipId, active.Id, transitions);
                             continue;
@@ -173,8 +157,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
                         StartTerminalManeuver(
                             shipId,
                             active,
-                            plan!,
-                            waypointPhaseIndices,
+                            plan,
+                            selected.WaypointIndices,
                             factProposals);
                         return;
                     }
@@ -211,14 +195,48 @@ internal sealed partial class ActorOrderRuntimeCoordinator
         }
     }
 
-    /// <summary>Uses one radial route across every admitted local waypoint without stopping or replacing the motion identity.</summary>
-    private bool TrySelectRadialRoute(ShipKinematicState start, PreciseManeuverRemainder remainder,
+    internal sealed record PreparedLocalRoute(ExecutableBoundedTerminalManeuverPlan? Plan, IReadOnlyList<int> WaypointIndices);
+
+    /// <summary>Contains only copied route inputs. Evaluation requires no reads from the simulation owner.</summary>
+    private readonly record struct LocalRouteRequest(SimulationTime At, ShipKinematicState Start, PreciseManeuverRemainder Remainder,
+        SystemPosition[] Destinations, ShipHeading? EndingHeading, EffectiveShipManeuverCapability Capability, bool DropCruise)
+    {
+        internal PreparedLocalRoute Solve() => SelectLocalRoute(At, Start, Remainder, Destinations, EndingHeading, Capability, DropCruise);
+    }
+
+    private static PreparedLocalRoute SelectLocalLegRoute(SimulationTime at, ShipKinematicState start,
+        PreciseManeuverRemainder remainder, IReadOnlyList<TravelLeg> remaining, TravelLeg.Local first,
+        ShipHeading? requestedHeading, EffectiveShipManeuverCapability capability, bool dropCruise) =>
+        CaptureLocalLegRoute(at, start, remainder, remaining, first, requestedHeading, capability, dropCruise).Solve();
+
+    /// <summary>Captures consecutive local legs, stopping at a connector boundary.</summary>
+    private static LocalRouteRequest CaptureLocalLegRoute(SimulationTime at, ShipKinematicState start,
+        PreciseManeuverRemainder remainder, IReadOnlyList<TravelLeg> remaining, TravelLeg.Local first,
+        ShipHeading? requestedHeading, EffectiveShipManeuverCapability capability, bool dropCruise)
+    {
+        bool allLocal = remaining.All(static leg => leg is TravelLeg.Local);
+        SystemPosition[] destinations = allLocal
+            ? remaining.Cast<TravelLeg.Local>().Select(static leg => leg.Destination).ToArray()
+            : [first.Destination];
+        return new LocalRouteRequest(at, start, remainder, destinations, allLocal ? requestedHeading : null, capability, dropCruise);
+    }
+
+    private static PreparedLocalRoute SelectLocalRoute(SimulationTime at, ShipKinematicState start,
+        PreciseManeuverRemainder remainder, SystemPosition[] destinations, ShipHeading? endingHeading,
+        EffectiveShipManeuverCapability capability, bool dropCruise)
+    {
+        TrySelectRadialRoute(at, start, remainder, destinations, endingHeading, capability, dropCruise,
+            out ExecutableBoundedTerminalManeuverPlan? plan, out IReadOnlyList<int> waypointIndices);
+        return new PreparedLocalRoute(plan, waypointIndices);
+    }
+
+    /// <summary>Selects one continuous local route from captured motion state and time, without reading or changing session owners.</summary>
+    private static bool TrySelectRadialRoute(SimulationTime at, ShipKinematicState start, PreciseManeuverRemainder remainder,
         SystemPosition[] destinations, ShipHeading? terminalHeading, EffectiveShipManeuverCapability capability, bool dropCruise,
         out ExecutableBoundedTerminalManeuverPlan? plan, out IReadOnlyList<int> waypointPhaseIndices)
     {
         plan = null;
         waypointPhaseIndices = [];
-        SimulationTime at = CurrentTime;
         ShipKinematicState originalStart = start;
         RadialRoutePhase? dropout = null;
         if (dropCruise && !TryPlanCruiseDropout(ref at, ref start, ref remainder, destinations[0], capability, out dropout)) return false;

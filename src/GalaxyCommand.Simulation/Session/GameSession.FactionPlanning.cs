@@ -6,7 +6,7 @@ public sealed partial class GameSession
 {
     internal PlanningRequest ApplyFactionPlanningChange(PrincipalId faction, CouncilRole role, PlanningRequestChange change)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         return _runtime.ApplyFactionPlanningChange(faction, role, change);
     }
     /// <summary>Returns committed assessment reasons and the inputs that can wake waiting requests.</summary>

@@ -79,7 +79,7 @@ internal sealed partial class ActorOrderRuntimeCoordinator
 
     /// <summary>Admits commands and synchronizes changed action intent without executing an action during admission.</summary>
     internal GameplayCommandHandlingResult Handle(
-        GameplayCommandEnvelope envelope)
+        GameplayCommandEnvelope envelope, GroupMoveWork? preparedGroup = null, PreparedMove? preparedMove = null)
     {
         ArgumentNullException.ThrowIfNull(envelope);
         bool needsEconomicWake = CommandNeedsEconomicWake(envelope.Command);
@@ -97,8 +97,8 @@ internal sealed partial class ActorOrderRuntimeCoordinator
             PickupSensorCommand pickup => HandlePickupSensor(envelope, pickup),
             CollectCargoObjectCommand collect => HandleCollectCargoObject(envelope, collect),
             CollectCargoFieldCommand field => HandleCollectCargoField(envelope, field),
-            MoveShipCommand move => HandleMove(envelope.Source, move),
-            MoveShipGroupCommand groupMove => HandleGroupMove(envelope.Source, groupMove),
+            MoveShipCommand move => HandleMove(envelope.Source, move, preparedMove),
+            MoveShipGroupCommand groupMove => HandleGroupMove(envelope.Source, groupMove, preparedGroup),
             CancelShipOrderCommand cancel => HandleCancel(envelope.Source, cancel),
             CancelShipGroupCommand groupCancel => HandleGroupCancel(envelope.Source, groupCancel),
             TakeManualFlightControlCommand or ReleaseManualFlightControlCommand or SetManualFlightModeCommand

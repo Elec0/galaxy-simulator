@@ -32,6 +32,12 @@ func click(position, button, shift = false):
     event.pressed = false
     root.push_input(event, true)
     await frames()
+    if button == MOUSE_BUTTON_RIGHT:
+        var planning = main.find_child("OrderPlanningStatus", true, false)
+        var deadline = Time.get_ticks_msec() + 15000
+        while planning.is_visible_in_tree() and Time.get_ticks_msec() < deadline:
+            await process_frame
+        check(not planning.is_visible_in_tree(), "The clicked move must finish planning")
 
 func key(code, pressed):
     var event = InputEventKey.new()

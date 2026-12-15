@@ -1,3 +1,4 @@
+using GalaxyCommand.Client;
 using GalaxyCommand.Simulation;
 using Godot;
 
@@ -6,9 +7,11 @@ namespace GalaxyCommand.GodotClient;
 public partial class Main
 {
 	private enum SaveFlow { None, Manual, Leave, Quit }
+	private sealed record DeferredSave(SaveFlow Flow, Action RestoreFocus, IReadOnlyList<BufferedApplicationInput> Inputs);
 
 	private static readonly string SaveProducer = $"Galaxy Command {typeof(Main).Assembly.GetName().Version}";
 	private SaveFlow _saveFlow;
+	private DeferredSave? _deferredSave;
 	private Button _saveGameButton = null!;
 	private Button _leaveGameButton = null!;
 	private Window _leaveWindow = null!;
@@ -174,21 +177,61 @@ public partial class Main
 		}
 
 		if (_saveFlow == SaveFlow.Manual) CancelSaveFlow();
+		if (_deferredSave is { } pending)
+		{
+			_deferredSave = pending with { Flow = SaveFlow.Quit };
+			return;
+		}
 		BeginSaveFlow(SaveFlow.Quit);
 	}
 
 	/// <summary>Settles the current timestamp and suspends further session input while the modal owns focus.</summary>
 	private void BeginSaveFlow(SaveFlow flow, Control? opener = null, Action? returnToOpener = null)
 	{
-		if (_saveFlow != SaveFlow.None || !IsProcessing()) return;
+		if (_saveFlow != SaveFlow.None || _deferredSave is not null || !IsProcessing()) return;
 		EndMapPointing();
+		Action restoreFocus = returnToOpener ?? CaptureSurfaceFocus(opener ?? GetViewport().GuiGetFocusOwner());
 
-		// Finish queued input at the current timestamp before opening a modal.
-		if (!CompleteSessionBoundary(pauseForLeave: flow != SaveFlow.Manual)) return;
+		if (!CompleteSessionBoundary(pauseForLeave: flow != SaveFlow.Manual))
+		{
+			// Include the earlier captured actions, leaving later arrivals queued for after the modal.
+			if (_boundaryInputs is not null) _deferredSave = new DeferredSave(flow, restoreFocus, _input.Drain());
+			return;
+		}
+		OpenCompletedSaveFlow(flow, restoreFocus);
+	}
+
+	/// <summary>Starts the save request's earlier captured input after the current wave has completed.</summary>
+	private IReadOnlyList<BufferedApplicationInput>? TakeDeferredSaveInputs()
+	{
+		if (_boundaryInputs is not null || _deferredSave is not { } pending) return null;
+		_deferredSave = pending with { Inputs = [] };
+		return pending.Inputs;
+	}
+
+	/// <summary>Hands focus to the deferred save only once its entire earlier input prefix has settled.</summary>
+	private bool TryOpenDeferredSave()
+	{
+		if (_deferredSave is not { } pending) return false;
+		if (pending.Inputs.Count > 0) return true;
+		if (_sessionMenuSuspendsTicks)
+		{
+			SetProcess(false);
+			return true;
+		}
+
+		_deferredSave = null;
+		OpenCompletedSaveFlow(pending.Flow, pending.RestoreFocus);
+		return true;
+	}
+
+	/// <summary>Opens the modal after command admission and same-timestamp work are complete.</summary>
+	private void OpenCompletedSaveFlow(SaveFlow flow, Action restoreFocus)
+	{
 		_manualFlightClearRequested = true;
 		SetProcess(false);
 		_saveFlow = flow;
-		_restoreSaveFocus = returnToOpener ?? CaptureSurfaceFocus(opener ?? GetViewport().GuiGetFocusOwner());
+		_restoreSaveFocus = restoreFocus;
 
 		if (flow == SaveFlow.Manual) OpenSaveWindow();
 		else

@@ -52,7 +52,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         _runtime.InitializeCargoAuthority(_random);
         _commands = new GameplayCommandProcessor(this, _facts);
         _runtime.BindAutonomousCargoCommands(_commands);
-        _spatialInteractions.AttachMutationGuard(EnsureHealthy);
+        _spatialInteractions.AttachMutationGuard(EnsureCanMutate);
         _runtime.AttachSpatialInteractions(_spatialInteractions, this);
         CommitDeployableObservations();
     }
@@ -101,7 +101,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
 
         _commands = commands.Value!;
         _runtime.BindAutonomousCargoCommands(_commands);
-        _spatialInteractions.AttachMutationGuard(EnsureHealthy);
+        _spatialInteractions.AttachMutationGuard(EnsureCanMutate);
         _runtime.AttachSpatialInteractions(_spatialInteractions, this);
     }
 
@@ -111,7 +111,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     /// </summary>
     public InteractionInterestOwner RegisterSpatialInteractionDomain(string domainKind)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         if (domainKind == ActorOrderRuntimeCoordinator.ManualMotionDomain)
             throw new ArgumentException("The manual flight motion domain is session-owned.", nameof(domainKind));
         return _spatialInteractions.Register(domainKind);
@@ -129,7 +129,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     /// <summary>Binds an external pure evaluator to a consumer-owned store, including after restore. Managed action domains reject replacement.</summary>
     public void BindSpatialInteractionDomain(string domainKind, ISpatialInteractionDomainEvaluator evaluator)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         ArgumentNullException.ThrowIfNull(evaluator);
         if (_runtime.IsManagedSpatialDomain(domainKind))
             throw new InvalidOperationException("The sensor action owner supplies its own evaluation behavior.");
@@ -137,7 +137,12 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     }
 
     /// <summary>Releases movement notification subscriptions. Disposed sessions reject further authoritative operations.</summary>
-    public void Dispose() => _runtime.Dispose();
+    public void Dispose()
+    {
+        _runtime.Dispose();
+        _pendingGroupMove?.Dispose();
+        _pendingMove?.Dispose();
+    }
 
     public SimulationTime CurrentTime => _runtime.CurrentTime;
 
@@ -160,7 +165,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     internal InventoryCommitBatchResult CommitInventoryMutations(
         IEnumerable<InventoryMutationProposal> proposals)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         return _runtime.CommitInventoryMutations(proposals);
     }
 
@@ -177,7 +182,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     /// </summary>
     public EntityRemovalResult RemoveEntity(EntityRemovalRequest request)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         ArgumentNullException.ThrowIfNull(request);
         // The subject must survive cleanup as observation evidence; coverage
         // still comes from the completed post-removal source set.
@@ -194,7 +199,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     public StandingChangeBatchResult CommitStandingChanges(
         StandingChangeBatch batch)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         StandingChangeBatchResult result = _runtime.CommitStandingChanges(batch);
         CompletePlayerDisclosureIfIdle();
         return result;
@@ -207,7 +212,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     public RelationshipPolicyChangeBatchResult CommitRelationshipPolicyChanges(
         RelationshipPolicyChangeBatch batch)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         RelationshipPolicyChangeBatchResult result = _runtime.CommitRelationshipPolicyChanges(batch);
         CompletePlayerDisclosureIfIdle();
         return result;
@@ -241,7 +246,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     /// </summary>
     public RunReport AdvanceTo(SimulationTime target)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         RunReport report = _runtime.AdvanceTo(target);
         CompletePlayerDisclosureIfIdle();
         return report;
@@ -287,7 +292,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
         CommandSource source,
         GameplayCommand command)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(command);
         GameplayCommandRecord result;
@@ -316,6 +321,10 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     /// </summary>
     internal CheckpointResult<GameSessionCheckpoint> CaptureCheckpoint()
     {
+        if (_pendingGroupMove is not null)
+            return CheckpointResult<GameSessionCheckpoint>.Rejected(new("$.checkpoint", "Finish the pending group move before saving."));
+        if (_pendingMove is not null)
+            return CheckpointResult<GameSessionCheckpoint>.Rejected(new("$.checkpoint", "Finish the pending moves before saving."));
         if (!_dialogue.IsHealthy)
             return CheckpointResult<GameSessionCheckpoint>.Rejected(new("$.checkpoint.dialogue", "Dialogue owner is unhealthy."));
         GameFactStoreCheckpoint facts = _facts.CaptureCheckpoint();
@@ -570,7 +579,7 @@ public sealed partial class GameSession : IGameplayCommandHandler, IDisposable
     GameplayCommandHandlingResult IGameplayCommandHandler.Handle(
         GameplayCommandEnvelope envelope)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         return envelope.Command is StartDialogueCommand or SelectDialogueChoiceCommand or SuspendDialogueCommand or ResumeDialogueCommand
             ? HandleDialogue(envelope) : _runtime.Handle(envelope);
     }

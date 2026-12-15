@@ -17,7 +17,7 @@ public sealed partial class GameSession
     /// </summary>
     public bool TryHandoffInteractionMotions(IEnumerable<InteractionMotionRequest> requests, InteractionMotionOwner owner)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         RequireInteractionMotionDomain(owner);
         bool committed = _runtime.TryHandoffInteractionMotions(requests, owner);
         if (committed) CompletePlayerDisclosureIfIdle();
@@ -33,7 +33,7 @@ public sealed partial class GameSession
     public bool TryReleaseInteractionMotions(IEnumerable<InteractionMotionReleaseRequest> requests, InteractionMotionOwner owner,
         out IReadOnlyDictionary<ShipId, ShipKinematicState>? released)
     {
-        EnsureHealthy();
+        EnsureCanMutate();
         RequireInteractionMotionDomain(owner);
         bool committed = _runtime.TryReleaseInteractionMotions(requests, owner, out released);
         if (committed) CompletePlayerDisclosureIfIdle();
